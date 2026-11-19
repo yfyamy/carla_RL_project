@@ -72,6 +72,7 @@ class Studio:
         self.rewards = dict(REWARD_DEFAULTS)
         self.incoming = queue.Queue()
         self.worker = self.server_process = self.config_path = None
+        self.server_port = None
         self.mode = None
         self.closing = self.training_paused = self.stopping = False
         self.keys = set()
@@ -389,12 +390,26 @@ class Studio:
         if not executable.is_file():
             raise ValueError("Choose the folder that contains CarlaUE4.exe in Connection settings.")
         if self.server_process and self.server_process.poll() is None:
-            return
+            if self.server_port == port:
+                return
+            self._stop_owned_server()
         renderer = "-dx12" if self.renderer.get() == "DirectX 12" else "-dx11"
         self.server_process = subprocess.Popen(
             [str(executable), renderer, "-RenderOffScreen", "-quality-level=Low", f"-carla-port={port}"],
             cwd=executable.parent,
         )
+        self.server_port = port
+
+    def _stop_owned_server(self):
+        process = self.server_process
+        if process and process.poll() is None:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)],
+                           capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired as error:
+                raise OSError(f"Could not stop the Studio server on port {self.server_port}.") from error
+        self.server_process = self.server_port = None
 
     def _start(self, mode, auto_policy=False):
         if self.worker is not None:
@@ -474,6 +489,9 @@ class Studio:
 
     def _toggle_policy(self):
         if self.mode != "live":
+            return
+        if self.route_state and self.route_state["mode"] == "PPO":
+            self._send("manual")
             return
         if not Path(self.checkpoint.get()).is_file():
             if not self._browse(self.checkpoint):
@@ -740,9 +758,10 @@ class Studio:
     def _finish_close(self):
         if self.worker:
             self.worker.terminate()
-        if self.server_process and self.server_process.poll() is None:
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.server_process.pid)],
-                           capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try:
+            self._stop_owned_server()
+        except OSError as error:
+            print(error, file=sys.stderr)
         self._remove_config()
         self.root.destroy()
 

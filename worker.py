@@ -104,17 +104,26 @@ def live(env, config, controls):
         env.set_camera_view(view)
     emit("status", text="Manual driving ready")
 
-    def toggle_policy():
-        nonlocal mode, policy, policy_steps
-        if mode == "PPO":
-            mode = "Manual"
+    def restart_trip():
+        nonlocal obs, info, episode_done, paused, last_camera
+        obs, info = env.reset(seed=seed)
+        if view != "Chase":
+            env.set_camera_view(view)
+        episode_done = False
+        paused = False
+        last_camera = -1
+
+    def enable_policy(path):
+        nonlocal mode, checkpoint, policy, policy_steps
+        if mode == "PPO" and path == checkpoint:
             return
-        policy, policy_steps = load_policy(checkpoint)
+        policy, policy_steps = load_policy(path)
+        checkpoint = path
         mode = "PPO"
 
     checkpoint = config["checkpoint"]
     if config.get("auto_policy"):
-        toggle_policy()
+        enable_policy(checkpoint)
     while not controls.stop.is_set():
         start = time.monotonic()
         for command in controls.pending():
@@ -124,27 +133,24 @@ def live(env, config, controls):
             elif kind == "pause":
                 paused = not paused
             elif kind == "camera":
-                env.set_camera_view(command["view"])
+                view = command["view"]
+                env.set_camera_view(view)
+            elif kind == "manual":
+                mode = "Manual"
             elif kind == "policy":
-                next_checkpoint = command.get("checkpoint", checkpoint)
                 try:
-                    if mode == "PPO" and next_checkpoint != checkpoint:
-                        policy, policy_steps = load_policy(next_checkpoint)
-                        checkpoint = next_checkpoint
-                    else:
-                        checkpoint = next_checkpoint
-                        toggle_policy()
+                    enable_policy(command.get("checkpoint", checkpoint))
                 except (OSError, ValueError, RuntimeError, KeyError, zipfile.BadZipFile) as error:
                     emit("status", text=f"Checkpoint could not load: {error}")
+                else:
+                    if mode == "PPO" and episode_done:
+                        restart_trip()
             elif kind == "reset":
                 env.goal_distance = command.get("goal", goal)
                 env.max_steps = command.get("max_steps", env.max_steps)
                 seed = command.get("seed", seed)
-                obs, info = env.reset(seed=seed)
-                env.set_camera_view(command.get("view", "Chase"))
-                episode_done = False
-                paused = False
-                last_camera = -1
+                view = command.get("view", view)
+                restart_trip()
         if not paused and not episode_done:
             if mode == "PPO":
                 action, _ = policy.predict(obs, deterministic=True)
@@ -167,6 +173,31 @@ def live(env, config, controls):
             emit("telemetry", **data)
             last_publish = start
         controls.stop.wait(max(0.0, FIXED_DELTA - (time.monotonic() - start)))
+
+
+def evaluate(model, env, seed, episodes, controls):
+    training_rng = env.np_random
+    scores, successes = [], []
+    try:
+        for index in range(episodes):
+            controls.wait_if_paused()
+            if controls.stop.is_set():
+                break
+            observation, info = env.reset(seed=seed + index)
+            done = False
+            while not done and not controls.stop.is_set():
+                controls.wait_if_paused()
+                if controls.stop.is_set():
+                    break
+                action, _ = model.predict(observation, deterministic=True)
+                observation, _, terminated, truncated, info = env.step(action)
+                done = terminated or truncated
+            if done:
+                scores.append(info["return"])
+                successes.append(info["is_success"])
+    finally:
+        env.np_random = training_rng
+    return scores, successes
 
 
 def train(env, config, controls):
@@ -225,23 +256,9 @@ def train(env, config, controls):
                 next_checkpoint += ((model.num_timesteps - next_checkpoint) // config["checkpoint_every"] + 1) * config["checkpoint_every"]
             if model.num_timesteps >= next_eval or model.num_timesteps == own_steps:
                 emit("status", text="Evaluating on separate route seeds")
-                scores, successes = [], []
-                for index in range(config["eval_episodes"]):
-                    controls.wait_if_paused()
-                    if controls.stop.is_set():
-                        break
-                    observation, info = env.reset(seed=config["seed"] + 100000 + index)
-                    done = False
-                    while not done and not controls.stop.is_set():
-                        controls.wait_if_paused()
-                        if controls.stop.is_set():
-                            break
-                        action, _ = model.predict(observation, deterministic=True)
-                        observation, _, terminated, truncated, info = env.step(action)
-                        done = terminated or truncated
-                    if done:
-                        scores.append(info["return"])
-                        successes.append(info["is_success"])
+                scores, successes = evaluate(
+                    model, env, config["seed"] + 100000, config["eval_episodes"], controls
+                )
                 if len(scores) == config["eval_episodes"]:
                     result = (float(np.mean(successes)), float(np.mean(scores)))
                     emit("evaluation", steps=model.num_timesteps, success=result[0], reward=result[1])
