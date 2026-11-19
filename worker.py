@@ -1,0 +1,307 @@
+"""Run the simulator client and PPO outside the GUI process."""
+
+import argparse
+import base64
+import io
+import json
+import math
+import os
+import queue
+import socket
+import sys
+import threading
+import time
+import zipfile
+from pathlib import Path
+
+
+def emit(kind, **data):
+    print(json.dumps({"kind": kind, **data}, allow_nan=False), flush=True)
+
+
+class Controls:
+    def __init__(self):
+        self.commands = queue.Queue()
+        self.stop = threading.Event()
+        self.paused = False
+        threading.Thread(target=self._listen, daemon=True).start()
+
+    def _listen(self):
+        for line in sys.stdin:
+            try:
+                command = json.loads(line)
+            except ValueError:
+                continue
+            if command["kind"] == "stop":
+                self.stop.set()
+                return
+            else:
+                self.commands.put(command)
+        self.stop.set()
+
+    def pending(self):
+        while True:
+            try:
+                yield self.commands.get_nowait()
+            except queue.Empty:
+                return
+
+    def wait_if_paused(self):
+        while True:
+            for command in self.pending():
+                if command["kind"] == "pause":
+                    self.paused = True
+                    emit("status", text="Paused")
+                if command["kind"] == "resume":
+                    self.paused = False
+                    emit("status", text="Training")
+            if not self.paused or self.stop.wait(0.1):
+                return
+
+
+def connect(config, controls):
+    import carla
+
+    deadline = time.monotonic() + 90
+    emit("status", text="Connecting to CARLA")
+    while not controls.stop.is_set() and time.monotonic() < deadline:
+        try:
+            with socket.create_connection((config["host"], config["port"]), timeout=0.4):
+                pass
+            client = carla.Client(config["host"], config["port"])
+            client.set_timeout(2)
+            version = client.get_server_version()
+            if not version.startswith("0.9.15"):
+                raise ValueError(f"Expected CARLA 0.9.15, connected to {version}")
+            client.set_timeout(30)
+            emit("maps", maps=sorted(client.get_available_maps()))
+            return client
+        except (OSError, RuntimeError):
+            controls.stop.wait(0.5)
+    if controls.stop.is_set():
+        raise InterruptedError("Connection cancelled")
+    raise RuntimeError("CARLA did not respond on the configured host and port.")
+
+
+def live(env, config, controls):
+    from PIL import Image
+    from carla_env import FIXED_DELTA
+    from policy import load_policy
+
+    mode = "Manual"
+    policy = None
+    policy_steps = 0
+    keys = set()
+    seed = config["seed"]
+    goal = config["goal"]
+    paused = False
+    episode_done = False
+    last_camera = -1
+    last_publish = 0.0
+    obs, info = env.reset(seed=seed)
+    view = config.get("view", "Chase")
+    if view != "Chase":
+        env.set_camera_view(view)
+    emit("status", text="Manual driving ready")
+
+    def toggle_policy():
+        nonlocal mode, policy, policy_steps
+        if mode == "PPO":
+            mode = "Manual"
+            return
+        policy, policy_steps = load_policy(checkpoint)
+        mode = "PPO"
+
+    checkpoint = config["checkpoint"]
+    if config.get("auto_policy"):
+        toggle_policy()
+    while not controls.stop.is_set():
+        start = time.monotonic()
+        for command in controls.pending():
+            kind = command["kind"]
+            if kind == "keys":
+                keys = set(command["keys"])
+            elif kind == "pause":
+                paused = not paused
+            elif kind == "camera":
+                env.set_camera_view(command["view"])
+            elif kind == "policy":
+                next_checkpoint = command.get("checkpoint", checkpoint)
+                try:
+                    if mode == "PPO" and next_checkpoint != checkpoint:
+                        policy, policy_steps = load_policy(next_checkpoint)
+                        checkpoint = next_checkpoint
+                    else:
+                        checkpoint = next_checkpoint
+                        toggle_policy()
+                except (OSError, ValueError, RuntimeError, KeyError, zipfile.BadZipFile) as error:
+                    emit("status", text=f"Checkpoint could not load: {error}")
+            elif kind == "reset":
+                env.goal_distance = command.get("goal", goal)
+                env.max_steps = command.get("max_steps", env.max_steps)
+                seed = command.get("seed", seed)
+                obs, info = env.reset(seed=seed)
+                env.set_camera_view(command.get("view", "Chase"))
+                episode_done = False
+                paused = False
+                last_camera = -1
+        if not paused and not episode_done:
+            if mode == "PPO":
+                action, _ = policy.predict(obs, deterministic=True)
+            else:
+                action = [int("right" in keys) - int("left" in keys),
+                          int("up" in keys) - int("down" in keys)]
+            obs, _, terminated, truncated, info = env.step(action)
+            episode_done = terminated or truncated
+        if start - last_publish >= 0.08:
+            data = dict(info, mode=mode, paused=paused, policy_steps=policy_steps,
+                        model=Path(checkpoint).name if mode == "PPO" else "")
+            with env.camera_lock:
+                frame = env.frame
+            if frame is not None and frame[0] != last_camera:
+                last_camera, width, height, pixels = frame
+                image = Image.frombytes("RGB", (width, height), pixels, "raw", "BGRX")
+                buffer = io.BytesIO()
+                image.save(buffer, format="JPEG", quality=72)
+                data["image"] = base64.b64encode(buffer.getvalue()).decode("ascii")
+            emit("telemetry", **data)
+            last_publish = start
+        controls.stop.wait(max(0.0, FIXED_DELTA - (time.monotonic() - start)))
+
+
+def train(env, config, controls):
+    import numpy as np
+    from stable_baselines3 import PPO
+    from stable_baselines3.common.callbacks import BaseCallback
+    from stable_baselines3.common.monitor import Monitor
+    from policy import read_checkpoint, save_checkpoint
+
+    run = Path(config["run_dir"])
+    run.mkdir(parents=True, exist_ok=False)
+    n_steps = config["rollout"]
+    own_steps = math.ceil(config["steps"] / n_steps) * n_steps
+    run_config = {**config, "effective_steps": own_steps, "environment": "CARLA", "schema": 1}
+    (run / "run.json").write_text(json.dumps(run_config, indent=2), encoding="utf-8")
+    monitor = Monitor(env, filename=str(run / "episodes"), info_keywords=("is_success",))
+    model = PPO(
+        "MlpPolicy", monitor, learning_rate=config["learning_rate"],
+        n_steps=n_steps, batch_size=config["batch"], n_epochs=config["epochs"],
+        gamma=config["gamma"], gae_lambda=config["gae_lambda"], ent_coef=config["entropy"],
+        clip_range=config["clip"], seed=config["seed"], device="cpu",
+    )
+    if config["checkpoint"]:
+        weights, source_steps = read_checkpoint(config["checkpoint"])
+        model.policy.load_state_dict(weights, strict=True)
+        emit("status", text=f"Fine-tuning weights from {source_steps:,} source steps")
+
+    class Progress(BaseCallback):
+        def _on_step(self):
+            controls.wait_if_paused()
+            for entry in self.locals["infos"]:
+                if "episode" in entry:
+                    episode = entry["episode"]
+                    emit("episode", steps=model.num_timesteps, reward=episode["r"],
+                         length=episode["l"], success=entry["is_success"], reason=entry["reason"])
+            if model.num_timesteps % 10 == 0:
+                emit("progress", steps=model.num_timesteps, target=own_steps)
+            return not controls.stop.is_set()
+
+    callback = Progress()
+    best = (-1, -float("inf"))
+    next_checkpoint = config["checkpoint_every"]
+    next_eval = config["eval_every"]
+    emit("status", text="Training")
+    emit("progress", steps=0, target=own_steps)
+    try:
+        while model.num_timesteps < own_steps and not controls.stop.is_set():
+            current = model.num_timesteps
+            boundary = min(own_steps, next_checkpoint, next_eval)
+            chunk = max(n_steps, math.ceil((boundary - current) / n_steps) * n_steps)
+            model.learn(total_timesteps=chunk, callback=callback, reset_num_timesteps=False)
+            if controls.stop.is_set():
+                break
+            if model.num_timesteps >= next_checkpoint:
+                save_checkpoint(model, run / f"ppo_{model.num_timesteps:08d}.zip")
+                next_checkpoint += ((model.num_timesteps - next_checkpoint) // config["checkpoint_every"] + 1) * config["checkpoint_every"]
+            if model.num_timesteps >= next_eval or model.num_timesteps == own_steps:
+                emit("status", text="Evaluating on separate route seeds")
+                scores, successes = [], []
+                for index in range(config["eval_episodes"]):
+                    controls.wait_if_paused()
+                    if controls.stop.is_set():
+                        break
+                    observation, info = env.reset(seed=config["seed"] + 100000 + index)
+                    done = False
+                    while not done and not controls.stop.is_set():
+                        controls.wait_if_paused()
+                        if controls.stop.is_set():
+                            break
+                        action, _ = model.predict(observation, deterministic=True)
+                        observation, _, terminated, truncated, info = env.step(action)
+                        done = terminated or truncated
+                    if done:
+                        scores.append(info["return"])
+                        successes.append(info["is_success"])
+                if len(scores) == config["eval_episodes"]:
+                    result = (float(np.mean(successes)), float(np.mean(scores)))
+                    emit("evaluation", steps=model.num_timesteps, success=result[0], reward=result[1])
+                    with (run / "evaluation.jsonl").open("a", encoding="utf-8") as stream:
+                        stream.write(json.dumps({"steps": model.num_timesteps, "success": result[0],
+                                                 "mean_reward": result[1]}) + "\n")
+                    if result > best:
+                        best = result
+                        save_checkpoint(model, run / "best.zip")
+                model.set_env(model.get_env(), force_reset=True)
+                next_eval = max(next_eval, model.num_timesteps + config["eval_every"])
+                emit("status", text="Training")
+    except InterruptedError:
+        if not controls.stop.is_set():
+            raise
+    finally:
+        save_checkpoint(model, run / "last.zip")
+        emit("progress", steps=model.num_timesteps, target=own_steps)
+        emit("saved", path=str(run / "last.zip"))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("mode", choices=("live", "train"))
+    parser.add_argument("config", type=Path)
+    args = parser.parse_args()
+    config = json.loads(args.config.read_text(encoding="utf-8"))
+    env = None
+    try:
+        emit("status", text="Loading Python policy runtime")
+        os.environ["OPENBLAS_NUM_THREADS"] = "1"
+        import torch
+        from carla_env import CarlaEnv
+
+        torch.set_num_threads(min(4, os.cpu_count() or 1))
+        controls = Controls()
+        client = connect(config, controls)
+        emit("status", text="Preparing CARLA world")
+        env = CarlaEnv(
+            client, town=config["town"], goal_distance=config["goal"],
+            max_steps=config["max_steps"], camera=args.mode == "live",
+            rewards=config.get("rewards"), cancel=controls.stop.is_set,
+        )
+        emit("status", text="Preparing route" if args.mode == "live" else "Preparing training run")
+        if args.mode == "live":
+            live(env, config, controls)
+        else:
+            train(env, config, controls)
+    except InterruptedError:
+        emit("status", text="Stopped")
+    except Exception as error:
+        emit("error", text=f"{type(error).__name__}: {error}")
+        raise
+    finally:
+        if env is not None:
+            try:
+                env.close()
+            except RuntimeError as error:
+                emit("status", text=f"CARLA cleanup timed out: {error}")
+
+
+if __name__ == "__main__":
+    main()
