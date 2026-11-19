@@ -96,10 +96,12 @@ class CarlaEnv(gym.Env):
                  rewards=None, cancel=None):
         self.client = client
         self.world = client.get_world()
-        if town and self.world.get_map().name.rsplit("/", 1)[-1] != town.rsplit("/", 1)[-1]:
-            selected = next((name for name in client.get_available_maps()
-                             if name.rsplit("/", 1)[-1] == town), town)
-            self.world = client.load_world(selected)
+        requested = town.rsplit("/", 1)[-1]
+        if requested and self.world.get_map().name.rsplit("/", 1)[-1] != requested:
+            client.load_world(requested)
+            self.world = client.get_world()
+            if self.world.get_map().name.rsplit("/", 1)[-1] != requested:
+                raise RuntimeError(f"CARLA did not load {requested}. Active map: {self.world.get_map().name}")
         self.map = self.world.get_map()
         self.original_settings = self.world.get_settings()
         self.goal_distance = goal_distance

@@ -17,13 +17,31 @@ Choose a town, seed and goal distance, then select **Start drive**. The studio r
 - Press **C** to cycle through chase, hood and overhead cameras. Use **Pause drive** to inspect the current frame.
 - The supplied `nono2_best.zip` is picked up from this folder or its parent. Use the checkpoint button to select another local SB3 PPO ZIP.
 
-## AI Training
+## PPO Architecture
+
+Add or remove hidden layers, set the neuron count, and choose an activation for each layer. PPO builds separate actor and critic networks using the same layout. The default is two 64-neuron Tanh layers, which matches `nono2_best.zip`. You can save and reload a layout as a JSON preset. Studio saves the architecture in each run and PPO checkpoint so the viewer can reconstruct the network.
+
+## Training Setup
 
 Set the run length, PPO parameters, save and evaluation intervals, and reward weights. **Initialize PPO from checkpoint** starts a new CARLA training run from the selected policy and value weights. The optimizer, timestep count and curriculum start fresh for CARLA.
+
+For checkpoint initialization, the layer sizes and activations must match. Select **Use checkpoint architecture** to load the selected checkpoint's layout. To train a different layout, clear **Initialize PPO from checkpoint** and start from scratch.
+
+## Training Monitor
+
+Selecting **Start training** opens Training Monitor.
 
 The dashboard shows rollout progress, recent episode rewards and success, and evaluation results. **Pause** and **Resume** control the run. **End and save** writes `last.zip`, including when the run is stopped early. Evaluation runs on a fixed set of separate route seeds. The studio writes `best.zip` when evaluation improves, ranking by success rate and then mean reward. Checkpoints and logs are under `runs\<run_name>_<timestamp>`. Use **Watch checkpoint** to open a trained policy in Main.
 
 Training uses one CARLA world and CPU PyTorch. The camera is disabled during training. Total training steps round up to a full PPO rollout.
+
+## Final Test
+
+Select a PPO checkpoint and click **Run final test** to compare it with the published Phase 2 reference from [Morgado et al. (2025)](https://doi.org/10.1007/s43684-025-00102-3). Studio evaluates ten fixed, traffic-free, straight Town01 routes with five intermediate checkpoints and a 30-second simulation cap. Use an empty CARLA server for this test.
+
+The report shows goal completions and mean intermediate checkpoints alongside the paper's Table 4 results. The paper gives a completion count without the total test count. Its exact routes and reward scale differ from this implementation, so the published figures provide context. Evaluate different Studio checkpoints on the same fixed suite for a direct comparison.
+
+Run this after choosing a checkpoint. Training still uses its own evaluation routes to select `best.zip`. Final test reports are saved under `runs/final-test/`.
 
 ## Godot checkpoint transfer
 

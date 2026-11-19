@@ -1,0 +1,130 @@
+CARLA RL Studio | nono2_best evaluation
+Date: 2026-11-19
+Checkpoint: nono2_best.zip
+Checkpoint SHA-256: 5de737805da80519197cb5dd856614fbf1ecf9264b2bb39840721d123c34675f
+Source checkpoint training steps: 550,000
+CARLA server: 0.9.15
+
+Setup
+  Original Godot-trained PPO weights, deterministic actions, no fine-tuning.
+  CARLA Studio observation adapter, rendering disabled, one action per 0.0667 s of simulated time.
+  No traffic actors added. Requested route length 90 m, at most 900 actions per trip.
+  The idle check can end a trip early if the car stops making progress.
+  Town10HD_Opt seeds 210001-210010. Town01 seeds 220001-220010.
+  Route progress is the furthest distance projected along the planned route.
+  A goal is reached when the car is within the environment's 2.5 m route-end tolerance
+  and meets its lane-position check.
+  The first Town01 load returned Town10HD_Opt. That attempt was excluded, and the
+  ten Town01 trips were run after loading Town01 by name and verifying the active map.
+
+Overall
+  Goal completions: 15/20 (75.0%)
+  Outcomes: 15 goals reached, 3 off-road terminations, 2 collisions
+  Mean furthest progress: 83.7 m (92.2% of route)
+  Mean episode return: 13.45
+  Mean peak speed: 33.1 km/h
+
+Town10HD_Opt
+  Goal completions: 7/10 (70.0%)
+  Outcomes: 7 goals reached, 3 off-road terminations
+  Mean furthest progress: 85.1 m (93.5% of route)
+  Mean episode return: 4.26
+  Mean peak speed: 35.4 km/h
+
+Town01
+  Goal completions: 8/10 (80.0%)
+  Outcomes: 8 goals reached, 2 collisions
+  Mean furthest progress: 82.3 m (90.9% of route)
+  Mean episode return: 22.64
+  Mean peak speed: 30.8 km/h
+
+Per-trip results
+Town           Seed     Outcome        Progress    Route    Steps    Return   Peak km/h
+Town10HD_Opt   210001   Goal reached     87.5 m    90.0 m    228     38.58       36.0
+Town10HD_Opt   210002   Off road         58.5 m    90.2 m    115    -41.39       36.8
+Town10HD_Opt   210003   Off road         83.3 m    91.2 m    190    -28.67       31.2
+Town10HD_Opt   210004   Off road         82.1 m    91.7 m    165    -54.00       36.3
+Town10HD_Opt   210005   Goal reached     89.1 m    91.6 m    186     50.09       32.6
+Town10HD_Opt   210006   Goal reached     89.4 m    91.8 m    177     11.30       35.9
+Town10HD_Opt   210007   Goal reached     90.0 m    90.0 m    183     37.17       37.6
+Town10HD_Opt   210008   Goal reached     90.2 m    90.2 m    199     18.01       34.4
+Town10HD_Opt   210009   Goal reached     89.0 m    91.4 m    187     28.00       35.4
+Town10HD_Opt   210010   Goal reached     92.0 m    92.0 m    168    -16.44       37.8
+Town01         220001   Goal reached     88.4 m    90.5 m    194     26.56       32.4
+Town01         220002   Goal reached     87.8 m    90.0 m    189     31.05       29.4
+Town01         220003   Collision        54.4 m    91.1 m    129    -20.97       29.0
+Town01         220004   Goal reached     87.8 m    90.0 m    195     30.76       30.4
+Town01         220005   Goal reached     88.4 m    90.8 m    191     24.62       31.5
+Town01         220006   Goal reached     88.3 m    90.8 m    193     38.08       29.7
+Town01         220007   Goal reached     89.8 m    92.0 m    190     41.22       30.9
+Town01         220008   Goal reached     87.7 m    90.0 m    201     37.69       30.7
+Town01         220009   Collision        62.5 m    90.0 m    135    -42.25       30.2
+Town01         220010   Goal reached     87.9 m    90.0 m    196     59.67       34.0
+
+Interpretation
+These results cover the selected CARLA towns and seeds. The checkpoint was trained in Godot.
+The test measures how the original policy transfers through the CARLA adapter.
+
+CARLA RL Studio | Final benchmark comparison
+Checkpoint: nono2_best.zip | Source steps: 550,000 | CARLA: 0.9.15
+SHA-256: 5de737805da80519197cb5dd856614fbf1ecf9264b2bb39840721d123c34675f
+
+Published reference
+Morgado, Ota, Dong and Pombo (2025), Autonomous Intelligent Systems 5:14.
+https://doi.org/10.1007/s43684-025-00102-3
+Phase 2 end-to-end PPO, Table 4 (page 12). Methods: sections 4.2-4.8.
+
+Metric                         Paper Phase 2       Studio checkpoint
+Goal completions               7 reported          6/10 (60.0%)
+Mean intermediate checkpoints 4 of 5              3.60 of 5
+Mean episode reward            21.364              -1.78 (Studio reward)
+Normalized mean reward         0.320               Unavailable on the paper's scale
+
+Studio fixed protocol
+Town01, Tesla Model 3, clear noon, empty traffic, deterministic checkpoint inference.
+10 fixed straight routes, each approximately 90 m. Planned waypoint headings
+stay within 5 degrees of the starting lane. Five equally spaced intermediate
+checkpoints count when crossed within lane tolerance. The goal is separate.
+The simulation cap is 30 s (450 actions at 0.0667 s). Studio terminates on goal, collision,
+departure from the road, time limit or prolonged lack of progress.
+
+Comparison limits
+The paper publishes a completion count without the number of test episodes.
+Exact route coordinates, checkpoint placements and author weights were unavailable.
+Studio's route length, placement, weather and timing are reproducible choices.
+The paper's PPO uses RGB and scalar inputs. Studio uses 31 ray, state and route features.
+Reward definitions differ. The paper's rows provide context. Compare Studio checkpoint
+versions directly by running them on this same fixed suite.
+
+Route  Spawn x    Spawn y    Yaw deg  Length m  Progress m  Gates  Seconds   Reward  Outcome
+    1    228.99     129.75     180.0      90.00       87.87      5    12.00    46.18  Goal reached
+    2    396.64     208.83     -90.0      92.00       12.17      0     3.53   -31.98  Collision
+    3    339.01     314.89     -90.0      90.00       87.82      5    13.27    40.98  Goal reached
+    4    170.55      59.90       0.0      90.00       87.62      3    12.53    20.29  Goal reached
+    5    392.47     105.39      90.0      90.00       82.54      3    20.13  -114.97  Collision
+    6      2.05     318.38     -90.0      91.90       54.25      3    10.87   -60.84  Collision
+    7    299.40      55.84     180.0      90.00       87.50      5    12.67    18.98  Goal reached
+    8    202.55      59.33      -0.0      90.00       90.00      5    13.20    35.22  Goal reached
+    9    295.08     195.57     180.0      90.00       87.87      5    13.00    52.72  Goal reached
+   10    105.57     199.44       0.0      90.00       39.69      2     6.40   -24.41  Collision
+
+Repeat run with the same checkpoint and ten start poses
+Goal completions: 6/10 (60.0%)
+Mean intermediate checkpoints: 3.30 of 5
+Mean episode reward: 0.37 (Studio reward)
+
+Route  Gates  Seconds   Reward  Outcome
+    1      5    12.40    41.52  Goal reached
+    2      0     2.20   -33.63  Collision
+    3      4    12.67    18.79  Goal reached
+    4      1     5.00   -28.23  Collision
+    5      3    24.20   -50.87  Goal reached
+    6      3    11.73   -24.37  Collision
+    7      5    12.80    52.30  Goal reached
+    8      3     8.80   -43.98  Collision
+    9      4    13.00    39.64  Goal reached
+   10      5    12.87    32.54  Goal reached
+
+Both runs completed six routes. Routes 4, 5, 8 and 10 changed outcome.
+Across the two runs, the mean was 3.45 of 5 intermediate checkpoints.
+The route list and inference strategy were fixed. Individual simulator outcomes varied.

@@ -205,23 +205,29 @@ def train(env, config, controls):
     from stable_baselines3 import PPO
     from stable_baselines3.common.callbacks import BaseCallback
     from stable_baselines3.common.monitor import Monitor
-    from policy import read_checkpoint, save_checkpoint
+    from architecture import DEFAULT_LAYERS, validate_layers
+    from policy import LayeredPolicy, read_checkpoint, save_checkpoint
+
+    layers = validate_layers(config.get("layers", DEFAULT_LAYERS))
+    if config["checkpoint"]:
+        weights, source_steps, source_layers = read_checkpoint(config["checkpoint"])
+        if layers != source_layers:
+            raise ValueError("The PPO architecture must match the initialization checkpoint.")
 
     run = Path(config["run_dir"])
     run.mkdir(parents=True, exist_ok=False)
     n_steps = config["rollout"]
     own_steps = math.ceil(config["steps"] / n_steps) * n_steps
-    run_config = {**config, "effective_steps": own_steps, "environment": "CARLA", "schema": 1}
+    run_config = {**config, "layers": layers, "effective_steps": own_steps, "environment": "CARLA", "schema": 1}
     (run / "run.json").write_text(json.dumps(run_config, indent=2), encoding="utf-8")
     monitor = Monitor(env, filename=str(run / "episodes"), info_keywords=("is_success",))
     model = PPO(
-        "MlpPolicy", monitor, learning_rate=config["learning_rate"],
+        LayeredPolicy, monitor, learning_rate=config["learning_rate"], policy_kwargs={"layers": layers},
         n_steps=n_steps, batch_size=config["batch"], n_epochs=config["epochs"],
         gamma=config["gamma"], gae_lambda=config["gae_lambda"], ent_coef=config["entropy"],
         clip_range=config["clip"], seed=config["seed"], device="cpu",
     )
     if config["checkpoint"]:
-        weights, source_steps = read_checkpoint(config["checkpoint"])
         model.policy.load_state_dict(weights, strict=True)
         emit("status", text=f"Fine-tuning weights from {source_steps:,} source steps")
 
@@ -282,7 +288,7 @@ def train(env, config, controls):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("live", "train"))
+    parser.add_argument("mode", choices=("live", "train", "benchmark"))
     parser.add_argument("config", type=Path)
     args = parser.parse_args()
     config = json.loads(args.config.read_text(encoding="utf-8"))
@@ -297,6 +303,11 @@ def main():
         controls = Controls()
         client = connect(config, controls)
         emit("status", text="Preparing CARLA world")
+        if args.mode == "benchmark":
+            from final_test import run_final_test
+
+            run_final_test(client, config["checkpoint"], config["report"], controls.stop.is_set, emit)
+            return
         env = CarlaEnv(
             client, town=config["town"], goal_distance=config["goal"],
             max_steps=config["max_steps"], camera=args.mode == "live",
