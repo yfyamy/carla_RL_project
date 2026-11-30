@@ -93,7 +93,8 @@ class CarlaEnv(gym.Env):
     action_space = ACTIONS
 
     def __init__(self, client, town="", goal_distance=90, max_steps=900, camera=False,
-                 rewards=None, cancel=None):
+                 rewards=None, cancel=None, *, render_sensors=False, decision_delta=FIXED_DELTA,
+                 preview_size=(800, 450)):
         self.client = client
         self.world = client.get_world()
         requested = town.rsplit("/", 1)[-1]
@@ -107,19 +108,22 @@ class CarlaEnv(gym.Env):
         self.goal_distance = goal_distance
         self.max_steps = max_steps
         self.camera_enabled = camera
+        self.preview_size = preview_size
+        self.decision_delta = decision_delta
         self.rewards = {**REWARDS, **(rewards or {})}
         self.cancel = cancel or (lambda: False)
         self.vehicle = None
         self.sensors = []
         self.frame = None
         self.camera_lock = threading.Lock()
+        self.sensor_generation = 0
         self.collision = threading.Event()
         self.episode = 0
         self.route = None
         settings = self.world.get_settings()
         settings.synchronous_mode = True
-        settings.fixed_delta_seconds = FIXED_DELTA
-        settings.no_rendering_mode = not camera
+        settings.fixed_delta_seconds = decision_delta
+        settings.no_rendering_mode = not (camera or render_sensors)
         self.world.apply_settings(settings)
 
     def _find_trip(self):
@@ -149,6 +153,7 @@ class CarlaEnv(gym.Env):
             if distance >= self.goal_distance:
                 vehicle = self.world.try_spawn_actor(blueprint, spawn)
                 if vehicle is not None:
+                    self.route_waypoints = waypoints
                     return vehicle, Route(waypoints)
         raise RuntimeError("No clear route found for this map and goal distance.")
 
@@ -156,8 +161,7 @@ class CarlaEnv(gym.Env):
         super().reset(seed=seed)
         self._remove_actors()
         self.episode += 1
-        self.frame = None
-        self.collision.clear()
+        generation = self.sensor_generation
         self.vehicle, self.route = self._find_trip()
         self.progress = self.furthest = self.idle_anchor = self.total_reward = 0.0
         self.steps = self.idle_steps = 0
@@ -169,24 +173,41 @@ class CarlaEnv(gym.Env):
             library.find("sensor.other.collision"), carla.Transform(), attach_to=self.vehicle
         )
         self.sensors.append(contact)
-        contact.listen(lambda event: self.collision.set() if event.normal_impulse.length() > 20 else None)
+        contact.listen(lambda event: self._collision_event(event, generation))
         if self.camera_enabled:
             camera = library.find("sensor.camera.rgb")
-            for name, value in (("image_size_x", "800"), ("image_size_y", "450"),
+            for name, value in (("image_size_x", str(self.preview_size[0])), ("image_size_y", str(self.preview_size[1])),
                                 ("sensor_tick", "0.10")):
                 camera.set_attribute(name, value)
             self.camera = self.world.spawn_actor(camera, self._camera_mount("Chase"), attach_to=self.vehicle)
             self.sensors.append(self.camera)
-            self.camera.listen(self._camera_frame)
+            self.camera.listen(lambda image: self._camera_frame(image, generation))
         self.vehicle.apply_control(carla.VehicleControl(brake=1.0))
-        for _ in range(3):
-            self.world.tick(12)
+        self._prepare_episode()
+        self._warmup()
         observation = self._observe()
         return observation, self.telemetry()
 
-    def _camera_frame(self, image):
+    def _prepare_episode(self):
+        pass
+
+    def _warmup(self):
+        for _ in range(3):
+            self.world.tick(12)
+
+    def _advance(self):
+        self.world.tick(12)
+
+    def _camera_frame(self, image, generation):
         with self.camera_lock:
-            self.frame = image.frame, image.width, image.height, bytes(image.raw_data)
+            if generation == self.sensor_generation and (self.frame is None or image.frame > self.frame[0]):
+                self.frame = image.frame, image.width, image.height, bytes(image.raw_data)
+
+    def _collision_event(self, event, generation):
+        if event.normal_impulse.length() > 20:
+            with self.camera_lock:
+                if generation == self.sensor_generation:
+                    self.collision.set()
 
     @staticmethod
     def _camera_mount(view):
@@ -233,7 +254,7 @@ class CarlaEnv(gym.Env):
             distances.append(limit / RAY_RANGE)
         return distances
 
-    def _observe(self):
+    def _route_observation(self):
         self.transform = self.vehicle.get_transform()
         location = self.transform.location
         self.position = xy(location)
@@ -250,18 +271,19 @@ class CarlaEnv(gym.Env):
         points, widths = self.route.preview(self.progress)
         relative = points - self.position
         preview = np.column_stack((relative @ right, relative @ forward)) / LOOKAHEAD[-1]
+        return [self.speed / BASE_SPEED, self.vehicle.get_control().steer,
+                self.heading_error / math.pi, self.lane_offset / self.lane_width,
+                (self.route.length - self.progress) / GOAL_SCALE, *preview.ravel(), *(widths / 21.0)]
+
+    def _observe(self):
+        route = self._route_observation()
         self.rays = self._ray_distances(self.transform)
-        observation = np.array([
-            *self.rays, self.speed / BASE_SPEED, self.vehicle.get_control().steer,
-            self.heading_error / math.pi, self.lane_offset / self.lane_width,
-            (self.route.length - self.progress) / GOAL_SCALE, *preview.ravel(),
-            *(widths / 21.0), 0, 0, 0, 0, 1,
-        ], dtype=np.float32)
+        observation = np.array([*self.rays, *route, 0, 0, 0, 0, 1], dtype=np.float32)
         return np.clip(observation, -1.0, 1.0)
 
     def step(self, action):
         self.vehicle.apply_control(action_to_control(action))
-        self.world.tick(12)
+        self._advance()
         self.steps += 1
         previous = self.progress
         observation = self._observe()
@@ -293,7 +315,7 @@ class CarlaEnv(gym.Env):
         elif success:
             reward += w["goal_reward"]
             self.reason = "Goal reached"
-        elif self.steps >= self.max_steps or self.idle_steps >= 150:
+        elif self.steps >= self.max_steps or self.idle_steps >= round(10 / self.control_delta):
             reward -= w["timeout_penalty"]
             self.reason = "Time limit" if self.steps >= self.max_steps else "Stalled"
             terminated, truncated = False, True
@@ -303,6 +325,10 @@ class CarlaEnv(gym.Env):
                 reward += w["max_speed_reward"]
         self.total_reward += reward
         return observation, reward, terminated, truncated, self.telemetry()
+
+    @property
+    def control_delta(self):
+        return self.decision_delta
 
     def telemetry(self):
         return {
@@ -318,7 +344,10 @@ class CarlaEnv(gym.Env):
         }
 
     def _remove_actors(self):
-        self.frame = None
+        with self.camera_lock:
+            self.sensor_generation += 1
+            self.frame = None
+            self.collision.clear()
         for sensor in self.sensors:
             if sensor.is_alive:
                 sensor.stop()

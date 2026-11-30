@@ -17,27 +17,31 @@ Choose a town, seed and goal distance, then select **Start drive**. The studio r
 - Press **C** to cycle through chase, hood and overhead cameras. Use **Pause drive** to inspect the current frame.
 - The supplied `nono2_best.zip` is picked up from this folder or its parent. Use the checkpoint button to select another local SB3 PPO ZIP.
 
-## PPO Architecture
+## Network
 
-Add or remove hidden layers, set the neuron count, and choose an activation for each layer. PPO builds separate actor and critic networks using the same layout. The default is two 64-neuron Tanh layers, which matches `nono2_best.zip`. You can save and reload a layout as a JSON preset. Studio saves the architecture in each run and PPO checkpoint so the viewer can reconstruct the network.
+Add or remove hidden layers, set their widths, and save or load JSON presets. PPO supports a different activation per layer. TD3, SAC, and DQN apply the first layer's activation across their networks. The default two 64-neuron Tanh layers match the legacy `nono2_best.zip` PPO checkpoint.
 
 ## Training Setup
 
-Set the run length, PPO parameters, save and evaluation intervals, and reward weights. **Initialize PPO from checkpoint** starts a new CARLA training run from the selected policy and value weights. The optimizer, timestep count and curriculum start fresh for CARLA.
+Choose an **Observation source** and an **Algorithm**. **DIO-54 CNN** uses the Run 54 front and side camera stack, including the DIO-54 detectors. **CARLA Oracle** uses simulator hitboxes, actor poses, and route signal states. Both use the same 29-value observation layout, 5 Hz decision cadence, navigation context, and reward. **Legacy CARLA rays** retains the 31-value interface and can initialize PPO from the legacy checkpoint.
 
-For checkpoint initialization, the layer sizes and activations must match. Select **Use checkpoint architecture** to load the selected checkpoint's layout. To train a different layout, clear **Initialize PPO from checkpoint** and start from scratch.
+PPO, TD3 and SAC use continuous steering and acceleration. DQN uses 15 paired steering and acceleration actions. The action grid is saved with the run. Both perception sources cap steering to stay within Run 54's calibrated wheel-angle range. For a direct CNN versus oracle comparison, keep the algorithm, map, seed, traffic, reward, and worker count fixed.
+
+Choose **Workers** from 1 to 8. Multiple workers require a local CARLA installation and start one simulator per worker. The first uses the configured port and each additional worker uses the next port ten numbers higher. Start with one or two workers and measure throughput before increasing the count. **Traffic vehicles per worker** sets the number of attempted background vehicle spawns. **Visual training** adds a chase camera per worker. The CNN uses its observation cameras during both visual and headless training. The CNN source uses the Windows DirectML runtime and local Run 54 assets. [Run 54 guide](../perception_pilot/native_perception/run_54_native_acceleration/README.md)
+
+On the workspace PC, two visual workers completed the smoke test with **DirectX 11**. Select it in **Connection settings** for that setup.
 
 ## Training Monitor
 
 Selecting **Start training** opens Training Monitor.
 
-The dashboard shows rollout progress, recent episode rewards and success, and evaluation results. **Pause** and **Resume** control the run. **End and save** writes `last.zip`, including when the run is stopped early. Evaluation runs on a fixed set of separate route seeds. The studio writes `best.zip` when evaluation improves, ranking by success rate and then mean reward. Checkpoints and logs are under `runs\<run_name>_<timestamp>`. Use **Watch checkpoint** to open a trained policy in Main.
+**Overview** shows progress, throughput, reward, training success, episode outcomes and available optimizer metrics. **Workers** shows every worker's chase camera during visual training, alongside trip progress, speed, hazard, signal and inference time. **Episodes and evaluation** shows individual rewards, lengths, distances, outcomes and evaluation seeds.
 
-Training uses one CARLA world and CPU PyTorch. The camera is disabled during training. Total training steps round up to a full PPO rollout.
+**Pause** and **Resume** control the run. **End and save** writes `last.zip`. Evaluation uses a fixed set of separate route seeds. Studio ranks `best.zip` by evaluation success rate, then mean reward. **Watch checkpoint** replays Studio runs in Main using the run's observation source and algorithm. Keep the run's `run.json` beside its checkpoints. `training_metrics.jsonl`, `evaluation.jsonl`, and per-worker episode CSVs are stored under `runs\<run_name>_<timestamp>`. Total steps count transitions across all workers and round up to a complete learner update.
 
 ## Final Test
 
-Select a PPO checkpoint and click **Run final test** to compare it with the published Phase 2 reference from [Morgado et al. (2025)](https://doi.org/10.1007/s43684-025-00102-3). Studio evaluates ten fixed, traffic-free, straight Town01 routes with five intermediate checkpoints and a 30-second simulation cap. Use an empty CARLA server for this test.
+Select a PPO checkpoint using the legacy CARLA rays interface and click **Run final test** to compare it with the published Phase 2 reference from Morgado et al. (2025). Studio evaluates ten fixed, traffic-free, straight Town01 routes with five intermediate checkpoints and a 30-second simulation cap. Use an empty CARLA server for this test. [Published reference](https://doi.org/10.1007/s43684-025-00102-3)
 
 The report shows goal completions and mean intermediate checkpoints alongside the paper's Table 4 results. The paper gives a completion count without the total test count. Its exact routes and reward scale differ from this implementation, so the published figures provide context. Evaluate different Studio checkpoints on the same fixed suite for a direct comparison.
 
@@ -45,7 +49,7 @@ Run this after choosing a checkpoint. Training still uses its own evaluation rou
 
 ## Godot checkpoint transfer
 
-The viewer and trainer share a 31-value `float32` observation and two-action interface. An episode uses a seeded CARLA waypoint route. The observation contains, in order:
+The legacy viewer and trainer share a 31-value `float32` observation and two-action interface. An episode uses a seeded CARLA waypoint route. The observation contains, in order:
 
 | Indices | CARLA input |
 | --- | --- |

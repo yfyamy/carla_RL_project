@@ -1,4 +1,4 @@
-"""Windows desktop UI for watching and training the CARLA PPO policy."""
+"""Windows desktop UI for viewing and training CARLA driving policies."""
 
 import base64
 import io
@@ -24,6 +24,7 @@ from PIL import Image, ImageTk
 from architecture import (
     ACTIVATIONS, DEFAULT_LAYERS, MAX_LAYERS, MAX_UNITS, checkpoint_layers, validate_layers,
 )
+from training_options import ALGORITHMS, MAX_WORKERS, SOURCES
 
 
 ROOT = Path(__file__).resolve().parent
@@ -46,6 +47,7 @@ TRAINING_FIELDS = [
     ("Save every (steps)", "checkpoint_every", "1024"),
     ("Evaluate every (steps)", "eval_every", "2048"),
     ("Evaluation episodes", "eval_episodes", "3"),
+    ("Replay capacity", "buffer", "100000"), ("Replay warm-up steps", "warmup_steps", "1000"),
 ]
 DRIVING_KEYS = {"w": "up", "up": "up", "s": "down", "down": "down",
                 "a": "left", "left": "left", "d": "right", "right": "right"}
@@ -75,6 +77,11 @@ class Studio:
         self.camera_view = tk.StringVar(value="Chase")
         self.status = tk.StringVar(value="Ready")
         self.rewards = dict(REWARD_DEFAULTS)
+        self.algorithm = tk.StringVar(value="PPO")
+        self.observation_source = tk.StringVar(value="CARLA Oracle")
+        self.worker_count = tk.StringVar(value="1")
+        self.visual_training = tk.BooleanVar(value=False)
+        self.traffic_count = tk.StringVar(value="0")
         self.incoming = queue.Queue()
         self.worker = self.server_process = self.config_path = None
         self.server_port = None
@@ -89,6 +96,12 @@ class Studio:
         self.history = []
         self.latest_run = None
         self.progress_start = None
+        self.run_configuration = None
+        self.worker_tiles = {}
+        self.worker_rows = {}
+        self.worker_images = {}
+        self.episode_count = self.success_count = 0
+        self.outcomes = {}
         self.failure = None
         self._build()
         root.bind("<KeyPress>", self._pressed)
@@ -107,6 +120,8 @@ class Studio:
         style.configure("Title.TLabel", font=("Segoe UI", 22, "bold"))
         style.configure("Section.TLabel", background=PANEL, font=("Segoe UI", 13, "bold"))
         style.configure("Value.TLabel", background=PANEL, foreground=ACCENT, font=("Segoe UI", 19, "bold"))
+        style.configure("MonitorLabel.TLabel", background=PANEL, foreground=MUTED, font=("Segoe UI", -13))
+        style.configure("MonitorValue.TLabel", background=PANEL, foreground=ACCENT, font=("Segoe UI", -19, "bold"))
         style.configure("TNotebook", borderwidth=0)
         style.configure("TNotebook.Tab", padding=(18, 8), background=PANEL)
         style.map("TNotebook.Tab", background=[("selected", "#254157")],
@@ -121,6 +136,9 @@ class Studio:
         style.configure("TCombobox", fieldbackground=INSET, foreground=FG, arrowcolor=FG)
         style.map("TCombobox", fieldbackground=[("readonly", INSET)], foreground=[("readonly", FG)])
         style.configure("TProgressbar", troughcolor=INSET, background=GREEN, borderwidth=0)
+        style.configure("Treeview", fieldbackground=INSET, background=INSET, foreground=FG, rowheight=25)
+        style.configure("Treeview.Heading", background="#26374b", foreground=FG)
+        style.map("Treeview", background=[("selected", "#254157")])
         self.root.option_add("*TCombobox*Listbox.background", INSET)
         self.root.option_add("*TCombobox*Listbox.foreground", FG)
 
@@ -134,18 +152,18 @@ class Studio:
         header = ttk.Frame(self.root, padding=(18, 13))
         header.pack(fill="x")
         ttk.Label(header, text="CARLA RL Studio", style="Title.TLabel").pack(side="left")
-        ttk.Label(header, text="CARLA 0.9.15  /  PPO", style="Muted.TLabel").pack(side="left", padx=17)
+        ttk.Label(header, text="CARLA 0.9.15", style="Muted.TLabel").pack(side="left", padx=17)
         ttk.Button(header, text="Connection settings", command=self._connection).pack(side="right")
         self.tabs = ttk.Notebook(self.root)
         self.tabs.pack(fill="both", expand=True, padx=18)
         self.main_tab, self.architecture_tab, self.training_tab, self.monitor_tab, self.final_tab = (
             ttk.Frame(self.tabs) for _ in range(5)
         )
-        for tab, label in ((self.main_tab, "Main"), (self.architecture_tab, "PPO Architecture"),
+        for tab, label in ((self.main_tab, "Main"), (self.architecture_tab, "Network"),
                            (self.training_tab, "Training Setup"), (self.monitor_tab, "Training Monitor"),
                            (self.final_tab, "Final Test")):
             self.tabs.add(tab, text=label)
-        self.tabs.bind("<<NotebookTabChanged>>", lambda _: self._clear_keys())
+        self.tabs.bind("<<NotebookTabChanged>>", self._tab_changed)
         self._build_live()
         self._build_architecture()
         self._build_training_setup()
@@ -213,7 +231,7 @@ class Studio:
         controls.pack(side="bottom", fill="x")
         bar = ttk.Frame(controls, style="Panel.TFrame")
         bar.pack(fill="x")
-        self.toggle = ttk.Button(bar, text="Enable PPO  [I]", command=self._toggle_policy, state="disabled")
+        self.toggle = ttk.Button(bar, text="Enable policy  [I]", command=self._toggle_policy, state="disabled")
         self.toggle.pack(side="left", fill="x", expand=True)
         ttk.Button(bar, text="Reset  [R]", command=self._reset_trip).pack(side="left", padx=(5, 0))
         self.pause_live = ttk.Button(controls, text="Pause drive", command=lambda: self._send("pause"))
@@ -226,7 +244,7 @@ class Studio:
     def _build_architecture(self):
         content = ttk.Frame(self.architecture_tab, padding=(0, 10, 0, 0))
         content.pack(fill="both", expand=True)
-        editor = self._panel(content, "PPO hidden layers")
+        editor = self._panel(content, "Hidden layers")
         editor.pack(side="left", fill="both", expand=True, padx=(0, 10))
         columns = ttk.Frame(editor, style="Panel.TFrame")
         columns.pack(fill="x", pady=(0, 4))
@@ -261,7 +279,7 @@ class Studio:
         self.architecture_summary = tk.StringVar()
         ttk.Label(overview, textvariable=self.architecture_summary, style="Panel.TLabel",
                   wraplength=290, justify="left").pack(anchor="w")
-        ttk.Label(overview, text="The actor and critic use the same layer layout with separate weights.",
+        ttk.Label(overview, text="PPO supports an activation per layer. TD3, SAC, and DQN use the first layer’s activation throughout.",
                   style="Panel.TLabel", wraplength=290).pack(anchor="w", pady=10)
         ttk.Button(overview, text="Save preset…", command=self._save_architecture).pack(fill="x")
         ttk.Button(overview, text="Load preset…", command=self._load_architecture).pack(fill="x", pady=5)
@@ -368,13 +386,13 @@ class Studio:
         content.pack(fill="both", expand=True)
         content.columnconfigure((0, 1), weight=1)
         content.rowconfigure(0, weight=1)
-        setup = self._panel(content, "Run setup")
-        setup.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        setup = self._scrollable_settings(content, "Optimization and evaluation", 0)
         form = ttk.Frame(setup, style="Panel.TFrame")
         form.pack(fill="x")
         form.columnconfigure(0, weight=1)
         form.columnconfigure(1, weight=1)
         self.inputs = {}
+        self.training_entries = {}
         for index, (label, key, value) in enumerate(TRAINING_FIELDS):
             row, column = divmod(index, 2)
             variable = tk.StringVar(value=value)
@@ -382,11 +400,30 @@ class Studio:
             cell = ttk.Frame(form, style="Panel.TFrame", padding=(0, 0, 9, 5))
             cell.grid(row=row, column=column, sticky="ew")
             ttk.Label(cell, text=label, style="Panel.TLabel").pack(anchor="w")
-            ttk.Entry(cell, textvariable=variable, width=14).pack(fill="x")
-        settings = self._panel(content, "Environment and checkpoint")
-        settings.grid(row=0, column=1, sticky="nsew")
+            entry = ttk.Entry(cell, textvariable=variable, width=14)
+            entry.pack(fill="x")
+            self.training_entries[key] = entry
+        settings = self._scrollable_settings(content, "Experiment setup", 1)
+        experiment = ttk.Frame(settings, style="Panel.TFrame")
+        experiment.pack(fill="x", pady=(0, 8))
+        experiment.columnconfigure((0, 1), weight=1)
+        for index, (label, variable, choices) in enumerate((
+            ("Algorithm", self.algorithm, ALGORITHMS), ("Observation source", self.observation_source, tuple(SOURCES)),
+        )):
+            ttk.Label(experiment, text=label, style="Panel.TLabel").grid(row=0, column=index, sticky="w", padx=(0, 8))
+            field = ttk.Combobox(experiment, textvariable=variable, values=choices, state="readonly", width=18)
+            field.grid(row=1, column=index, sticky="ew", padx=(0, 8))
+            field.bind("<<ComboboxSelected>>", lambda _: self._training_options_changed())
+        workers = ttk.Frame(settings, style="Panel.TFrame")
+        workers.pack(fill="x", pady=(0, 8))
+        ttk.Label(workers, text="Workers", style="Panel.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(workers, text="Traffic vehicles per worker", style="Panel.TLabel").grid(row=0, column=1, sticky="w", padx=8)
+        ttk.Spinbox(workers, from_=1, to=MAX_WORKERS, width=7, textvariable=self.worker_count).grid(row=1, column=0, sticky="w")
+        self.traffic_entry = ttk.Spinbox(workers, from_=0, to=80, width=8, textvariable=self.traffic_count)
+        self.traffic_entry.grid(row=1, column=1, sticky="w", padx=8)
+        ttk.Checkbutton(workers, text="Visual training", variable=self.visual_training).grid(row=1, column=2, sticky="w")
         trip = ttk.Frame(settings, style="Panel.TFrame")
-        trip.pack(fill="x", pady=(0, 12))
+        trip.pack(fill="x", pady=(0, 7))
         ttk.Label(trip, text="Town", style="Panel.TLabel").grid(row=0, column=0, sticky="w")
         self.training_town_select = ttk.Combobox(trip, textvariable=self.town, values=TOWNS,
                                                  width=18, state="readonly")
@@ -394,51 +431,115 @@ class Studio:
         for column, (label, variable) in enumerate((("Seed", self.seed), ("Goal (m)", self.goal)), 1):
             ttk.Label(trip, text=label, style="Panel.TLabel").grid(row=0, column=column, sticky="w")
             ttk.Entry(trip, textvariable=variable, width=9).grid(row=1, column=column, padx=(0, 8))
-        ttk.Label(settings, text="PPO architecture", style="Section.TLabel").pack(anchor="w")
-        ttk.Label(settings, textvariable=self.architecture_summary, style="Panel.TLabel",
-                  wraplength=400).pack(anchor="w")
-        ttk.Button(settings, text="Edit architecture", command=lambda: self.tabs.select(self.architecture_tab)).pack(
-            anchor="w", pady=(4, 12)
-        )
-        self.warm_start = tk.BooleanVar(value=bool(self.checkpoint.get()))
+        actions = ttk.Frame(settings, style="Panel.TFrame")
+        actions.pack(fill="x", pady=(0, 6))
+        ttk.Button(actions, text="Edit network", command=lambda: self.tabs.select(self.architecture_tab)).pack(side="left")
+        ttk.Button(actions, text="Reward weights", command=self._reward_settings).pack(side="left", padx=6)
+        self.warm_start = tk.BooleanVar(value=False)
         self.training_model = tk.StringVar(value=self.checkpoint.get())
-        ttk.Checkbutton(settings, text="Initialize PPO from checkpoint", variable=self.warm_start).pack(anchor="w", pady=(4, 1))
-        ttk.Entry(settings, textvariable=self.training_model, width=31).pack(fill="x")
-        model_actions = ttk.Frame(settings, style="Panel.TFrame")
-        model_actions.pack(fill="x", pady=(5, 12))
+        self.warm_model = ttk.Frame(settings, style="Panel.TFrame")
+        ttk.Checkbutton(self.warm_model, text="Initialize PPO from checkpoint", variable=self.warm_start).pack(anchor="w")
+        ttk.Entry(self.warm_model, textvariable=self.training_model, width=31).pack(fill="x")
+        model_actions = ttk.Frame(self.warm_model, style="Panel.TFrame")
+        model_actions.pack(fill="x", pady=(4, 6))
         ttk.Button(model_actions, text="Browse checkpoint", command=lambda: self._browse(self.training_model)).pack(side="left")
         ttk.Button(model_actions, text="Use checkpoint architecture", command=self._use_checkpoint_architecture).pack(
             side="left", padx=(6, 0)
         )
-        ttk.Button(setup, text="Reward weights", command=self._reward_settings).pack(anchor="w", pady=(10, 0))
-        self.start_training = ttk.Button(settings, text="Start training", style="Accent.TButton", command=lambda: self._start("train"))
-        self.start_training.pack(anchor="w")
+        self.experiment_hint = tk.StringVar()
+        footer = ttk.Frame(content, padding=(0, 9, 0, 0))
+        footer.grid(row=1, column=0, columnspan=2, sticky="ew")
+        self.start_training = ttk.Button(footer, text="Start training", style="Accent.TButton", command=lambda: self._start("train"))
+        self.start_training.pack(side="right")
+        ttk.Label(footer, textvariable=self.experiment_hint, style="Muted.TLabel").pack(side="left", padx=(2, 8))
+        self._training_options_changed()
+
+    @staticmethod
+    def _scrollable_settings(parent, title, column):
+        panel = Studio._panel(parent, title)
+        panel.grid(row=0, column=column, sticky="nsew", padx=(0, 8 if column == 0 else 0))
+        canvas = tk.Canvas(panel, highlightthickness=0, background=PANEL, width=1, height=1)
+        bar = ttk.Scrollbar(panel, orient="vertical", command=canvas.yview)
+        bar.pack(side="right", fill="y")
+        canvas.configure(yscrollcommand=bar.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        settings = ttk.Frame(canvas, style="Panel.TFrame")
+        item = canvas.create_window(0, 0, window=settings, anchor="nw")
+        settings.bind("<Configure>", lambda _: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda event: canvas.itemconfigure(item, width=event.width))
+        canvas.bind("<MouseWheel>", lambda event: canvas.yview_scroll(-int(event.delta / 120), "units"))
+        return settings
+
+    def _training_options_changed(self):
+        algorithm = self.algorithm.get()
+        ppo = algorithm == "PPO"
+        legacy = SOURCES[self.observation_source.get()] == "legacy"
+        for key in ("rollout", "epochs", "gae_lambda", "entropy", "clip"):
+            self.training_entries[key].configure(state="normal" if ppo else "disabled")
+        for key in ("buffer", "warmup_steps"):
+            self.training_entries[key].configure(state="disabled" if ppo else "normal")
+        self.traffic_entry.configure(state="disabled" if legacy else "normal")
+        if ppo and legacy:
+            self.warm_model.pack(fill="x", pady=(0, 6))
+        else:
+            self.warm_model.pack_forget()
+            self.warm_start.set(False)
+        cadence = "15 Hz legacy observations" if legacy else "5 Hz observations with route context"
+        actions = "15 discrete actions" if algorithm == "DQN" else "Continuous steering and acceleration"
+        self.experiment_hint.set(f"{actions}  ·  {cadence}")
 
     def _build_training_monitor(self):
-        dash = self._panel(self.monitor_tab, "Training dashboard")
+        dash = ttk.Frame(self.monitor_tab, style="Panel.TFrame", padding=13)
         dash.pack(fill="both", expand=True, pady=(10, 0))
+        self.monitor_summary = ttk.Frame(dash, style="Panel.TFrame")
+        self.monitor_summary.pack(fill="x")
         self.run_title = tk.StringVar(value="No active run")
-        ttk.Label(dash, textvariable=self.run_title, style="Panel.TLabel").pack(anchor="w")
+        ttk.Label(self.monitor_summary, textvariable=self.run_title, style="Panel.TLabel").pack(anchor="w")
         self.run_architecture = tk.StringVar(value="")
-        ttk.Label(dash, textvariable=self.run_architecture, style="Panel.TLabel", wraplength=850).pack(anchor="w")
-        self.progress = ttk.Progressbar(dash)
+        ttk.Label(self.monitor_summary, textvariable=self.run_architecture, style="Panel.TLabel", wraplength=850).pack(anchor="w")
+        self.progress = ttk.Progressbar(self.monitor_summary)
         self.progress.pack(fill="x", pady=(8, 10))
-        tiles = ttk.Frame(dash, style="Panel.TFrame")
+        tiles = ttk.Frame(self.monitor_summary, style="Panel.TFrame")
         tiles.pack(fill="x")
         self.metrics = {}
         for index, (key, label) in enumerate((
-            ("steps", "Steps"), ("reward", "Mean reward"), ("success", "Success"), ("eval", "Evaluation"),
+            ("steps", "Steps"), ("reward", "Reward · last 20"), ("success", "Training success"),
+            ("eval", "Evaluation"), ("rate", "Steps/sec"), ("episodes", "Episodes"),
         )):
             tiles.columnconfigure(index, weight=1)
             box = ttk.Frame(tiles, style="Panel.TFrame")
             box.grid(row=0, column=index, sticky="w", padx=(0, 10))
-            ttk.Label(box, text=label, style="Panel.TLabel").pack(anchor="w")
+            ttk.Label(box, text=label, style="MonitorLabel.TLabel").pack(anchor="w")
             variable = self.metrics[key] = tk.StringVar(value="—")
-            ttk.Label(box, textvariable=variable, style="Value.TLabel").pack(anchor="w")
-        self.chart = tk.Canvas(dash, bg=INSET, highlightthickness=0, height=1)
+            ttk.Label(box, textvariable=variable, style="MonitorValue.TLabel").pack(anchor="w")
+        self.training_details = ttk.Notebook(dash)
+        self.training_overview, self.training_workers, self.training_episodes = (
+            ttk.Frame(self.training_details) for _ in range(3)
+        )
+        for tab, label in ((self.training_overview, "Overview"), (self.training_workers, "Workers"),
+                           (self.training_episodes, "Episodes and evaluation")):
+            self.training_details.add(tab, text=label)
+        self.training_details.bind("<<NotebookTabChanged>>", self._monitor_tab_changed)
+        overview = self.training_overview
+        overview.columnconfigure(0, weight=3)
+        overview.columnconfigure(1, weight=2)
+        overview.rowconfigure(0, weight=1)
+        self.chart = tk.Canvas(overview, bg=INSET, highlightthickness=0, height=1)
+        self.chart.grid(row=0, column=0, sticky="nsew", padx=(0, 7))
         self.chart.bind("<Configure>", lambda _: self._paint_chart())
+        self.optimizer_data = self._training_table(overview, (("metric", "Metric", 155), ("value", "Value", 86)), height=4)
+        self.optimizer_data.master.grid(row=0, column=1, sticky="nsew")
+        self.worker_wall = ttk.Frame(self.training_workers)
+        self.worker_wall.pack(fill="both", expand=True)
+        ttk.Label(self.worker_wall, text="Workers appear here when training starts.").pack(padx=15, pady=15)
+        self.episode_table = self._training_table(self.training_episodes, (
+            ("kind", "Phase", 88), ("steps", "Training step", 88), ("worker", "Worker", 58),
+            ("reward", "Reward", 78), ("length", "Length", 68), ("progress", "Distance", 74),
+            ("speed", "Final speed", 87), ("lane", "Lane offset", 85), ("reason", "Outcome", 125), ("seed", "Eval seed", 80),
+        ))
+        self.episode_table.master.pack(fill="both", expand=True)
         self.train_log = tk.Text(dash, bg=INSET, fg=MUTED, font=("Consolas", 10),
-                                 height=2, relief="flat", padx=7, pady=5, state="disabled")
+                                 height=1, relief="flat", padx=7, pady=5, state="disabled")
         bar = ttk.Frame(dash, style="Panel.TFrame")
         bar.pack(side="bottom", fill="x", pady=(8, 0))
         self.pause_train = ttk.Button(bar, text="Pause", command=self._pause_train, state="disabled")
@@ -449,7 +550,106 @@ class Studio:
         self.watch_button = ttk.Button(bar, text="Watch checkpoint", command=self._watch_checkpoint)
         self.watch_button.pack(side="right", padx=5)
         self.train_log.pack(side="bottom", fill="x")
-        self.chart.pack(fill="both", expand=True, pady=(10, 8))
+        self.training_details.pack(fill="both", expand=True, pady=(8, 6))
+
+    def _monitor_tab_changed(self, _):
+        if self.training_details.select() == str(self.training_workers):
+            self.monitor_summary.pack_forget()
+            self.train_log.pack_forget()
+            self._paint_workers()
+        elif not self.monitor_summary.winfo_manager():
+            self.monitor_summary.pack(fill="x", before=self.training_details)
+            self.train_log.pack(side="bottom", fill="x", before=self.training_details)
+
+    @staticmethod
+    def _training_table(parent, columns, height=8):
+        frame = ttk.Frame(parent)
+        table = ttk.Treeview(frame, columns=[key for key, _, _ in columns], show="headings", height=height)
+        for key, name, width in columns:
+            table.heading(key, text=name)
+            table.column(key, width=width, minwidth=45, anchor="w")
+        scroll = ttk.Scrollbar(frame, orient="vertical", command=table.yview)
+        table.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        table.pack(side="left", fill="both", expand=True)
+        return table
+
+    def _setup_workers(self, count):
+        for child in self.worker_wall.winfo_children():
+            child.destroy()
+        self.worker_tiles.clear()
+        self.worker_rows.clear()
+        self.worker_images.clear()
+        columns = 1 if count == 1 else 2 if count <= 4 else 4
+        for column in range(4):
+            self.worker_wall.columnconfigure(column, weight=int(column < columns), uniform="training_worker")
+        for line in range(2):
+            self.worker_wall.rowconfigure(line, weight=int(line * columns < count), uniform="training_worker")
+        for index in range(count):
+            worker = index + 1
+            tile = ttk.Frame(self.worker_wall, style="Panel.TFrame", padding=5)
+            line, column = divmod(index, columns)
+            tile.grid(row=line, column=column, sticky="nsew", padx=3, pady=3)
+            ttk.Label(tile, text=f"Worker {worker}", style="MonitorValue.TLabel").pack(anchor="w")
+            caption = tk.StringVar(value="Starting CARLA…")
+            ttk.Label(tile, textvariable=caption, style="MonitorLabel.TLabel", justify="left").pack(side="bottom", anchor="w")
+            canvas = tk.Canvas(tile, bg=INSET, highlightthickness=0, width=1, height=1)
+            canvas.pack(fill="both", expand=True, pady=3)
+            self.worker_tiles[worker] = canvas, caption
+            canvas.bind("<Configure>", lambda _, key=worker: self._paint_worker(key))
+        if self.run_configuration["visual"]:
+            self.training_details.select(self.training_workers)
+        else:
+            self.training_details.select(self.training_overview)
+
+    def _paint_workers(self):
+        if (self.tabs.select() == str(self.monitor_tab)
+                and self.training_details.select() == str(self.training_workers)):
+            for worker in self.worker_tiles:
+                self._paint_worker(worker)
+
+    def _tab_changed(self, event):
+        if event.widget == self.tabs:
+            self._clear_keys()
+            self._paint_workers()
+
+    def _paint_worker(self, worker):
+        tile = self.worker_tiles.get(worker)
+        if tile is None:
+            return
+        canvas, caption = tile
+        row = self.worker_rows.get(worker)
+        if row:
+            signal = row.get("signal") or "—"
+            timing = f" · {row['perception_ms']:.0f} ms" if "perception_ms" in row else ""
+            caption.set(f"{row['phase']} · Trip {row.get('trip', 0)} · {row.get('speed', 0):.0f} km/h\n"
+                        f"{row.get('progress', 0):.0f} m · {row.get('return', 0):.1f} reward\n"
+                        f"{row.get('hazard', '—')} · Signal {signal}{timing}")
+        width, height = canvas.winfo_width(), canvas.winfo_height()
+        if min(width, height) < 4:
+            return
+        canvas.delete("all")
+        if row and "image" in row:
+            with Image.open(io.BytesIO(base64.b64decode(row["image"]))) as image:
+                ratio = min(width / image.width, height / image.height)
+                fitted = image.resize((max(1, round(image.width * ratio)), max(1, round(image.height * ratio))),
+                                      Image.Resampling.BILINEAR)
+            self.worker_images[worker] = ImageTk.PhotoImage(fitted)
+            canvas.create_image(width / 2, height / 2, image=self.worker_images[worker])
+        else:
+            label = "Waiting for video" if self.run_configuration["visual"] else "Visual training disabled"
+            canvas.create_text(width / 2, height / 2, text=label, fill=MUTED)
+
+    def _training_episode_row(self, phase, steps, row):
+        progress = f"{row['progress']:.1f} m" if "progress" in row else ""
+        speed = f"{row['speed']:.1f} km/h" if "speed" in row else ""
+        offset = f"{row['lane']:+.2f} m" if "lane" in row else ""
+        self.episode_table.insert("", 0, values=(phase, f"{steps:,}", row.get("worker", ""),
+                                  f"{row['reward']:.2f}", row.get("length", ""), progress,
+                                  speed, offset, row["reason"], row.get("seed", "")))
+        children = self.episode_table.get_children()
+        if len(children) > 400:
+            self.episode_table.delete(children[-1])
 
     def _checkpoint_title(self):
         name = Path(self.checkpoint.get()).name if self.checkpoint.get() else "Select checkpoint"
@@ -599,6 +799,23 @@ class Studio:
                         view=self.camera_view.get())
         text = {key: value.get().strip() for key, value in self.inputs.items()}
         name = text.pop("name")
+        algorithm = self.algorithm.get()
+        source = SOURCES[self.observation_source.get()]
+        workers = int(self.worker_count.get())
+        traffic = 0 if source == "legacy" else int(self.traffic_count.get())
+        if not 1 <= workers <= MAX_WORKERS or not 0 <= traffic <= 80:
+            raise ValueError(f"Choose 1–{MAX_WORKERS} workers and 0–80 traffic vehicles per worker.")
+        if port + (workers - 1) * 10 + 3 > 65535:
+            raise ValueError("The RPC port is too high for the selected workers.")
+        if workers > 1 and host not in {"127.0.0.1", "localhost"}:
+            raise ValueError("Multiple training workers require a local CARLA server address.")
+        if workers > 1 and not (Path(self.server.get()) / "CarlaUE4.exe").is_file():
+            raise ValueError("Select the local CARLA server folder before using multiple workers.")
+        inactive = ({"buffer", "warmup_steps"} if algorithm == "PPO" else
+                    {"rollout", "epochs", "gae_lambda", "entropy", "clip"})
+        for _, key, default in TRAINING_FIELDS:
+            if key in inactive:
+                text[key] = default
         if not name or any(not (char.isalnum() or char in "_-") for char in name):
             raise ValueError("Use letters, numbers, hyphens or underscores for the run name.")
         decimal_keys = {"learning_rate", "gamma", "gae_lambda", "entropy", "clip"}
@@ -607,14 +824,18 @@ class Studio:
             if key in decimal_keys:
                 if not math.isfinite(number) or (key != "entropy" and number <= 0):
                     raise ValueError("PPO coefficients must be finite, with positive values except entropy.")
-            elif not 1 <= number <= 2_147_483_647:
+            elif not (0 if key == "warmup_steps" else 1) <= number <= 2_147_483_647:
                 raise ValueError(f"{key.replace('_', ' ').capitalize()} must be between 1 and 2,147,483,647.")
         if not 0 <= numeric["entropy"] <= 10 or not 0 < numeric["gamma"] <= 1 or not 0 < numeric["gae_lambda"] <= 1:
             raise ValueError("Check the entropy coefficient, discount factor and GAE lambda.")
-        if numeric["batch"] < 2 or numeric["rollout"] < 2 or numeric["rollout"] % numeric["batch"]:
-            raise ValueError("Batch size must be at least 2 and divide evenly into rollout steps.")
-        checkpoint = self.training_model.get().strip() if self.warm_start.get() else ""
-        if self.warm_start.get() and not Path(checkpoint).is_file():
+        if algorithm == "PPO" and (numeric["batch"] < 2 or numeric["rollout"] * workers < 2
+                                    or (numeric["rollout"] * workers) % numeric["batch"]):
+            raise ValueError("PPO batch size must be at least 2 and divide rollout steps × workers.")
+        if algorithm != "PPO" and numeric["batch"] > numeric["buffer"]:
+            raise ValueError("The replay capacity must be at least as large as the batch size.")
+        warm_start = self.warm_start.get() and algorithm == "PPO" and source == "legacy"
+        checkpoint = self.training_model.get().strip() if warm_start else ""
+        if warm_start and not Path(checkpoint).is_file():
             raise ValueError("Select a checkpoint file or disable checkpoint initialization.")
         layers = self._architecture()
         if checkpoint:
@@ -627,7 +848,10 @@ class Studio:
                                  "or clear Initialize PPO from checkpoint to train from scratch.")
         folder = ROOT / "runs" / (name + "_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
         return dict(config, **numeric, layers=layers, checkpoint=checkpoint,
-                    rewards=self.rewards, run_dir=str(folder))
+                    rewards=self.rewards, run_dir=str(folder), algorithm=algorithm, observation_source=source,
+                    workers=workers, visual=self.visual_training.get(), traffic=traffic,
+                    server=str(Path(self.server.get()).resolve() / "CarlaUE4.exe"),
+                    renderer="-dx12" if self.renderer.get() == "DirectX 12" else "-dx11")
 
     def _ensure_server(self, host, port):
         is_local = host in {"localhost", "127.0.0.1", "::1"}
@@ -702,10 +926,18 @@ class Studio:
         active = {"live": self.end_live, "train": self.stop_train, "benchmark": self.final_stop}[mode]
         active.state(["!disabled"])
         if mode == "train":
+            self.run_configuration = config
             self.latest_run = Path(config["run_dir"])
-            self.run_architecture.set("PPO   ·   " + self.architecture_summary.get())
+            source = next(label for label, key in SOURCES.items() if key == config["observation_source"])
+            self.run_architecture.set(f"{config['algorithm']}   ·   {source}   ·   {config['workers']} worker(s)   ·   "
+                                      f"{config['traffic']} traffic vehicles per worker")
             self.tabs.select(self.monitor_tab)
             self.history = []
+            self.episode_count = self.success_count = 0
+            self.outcomes = {}
+            self.episode_table.delete(*self.episode_table.get_children())
+            self.optimizer_data.delete(*self.optimizer_data.get_children())
+            self._setup_workers(config["workers"])
             self.train_log.configure(state="normal")
             self.train_log.delete("1.0", "end")
             self.train_log.configure(state="disabled")
@@ -763,7 +995,7 @@ class Studio:
     def _toggle_policy(self):
         if self.mode != "live":
             return
-        if self.route_state and self.route_state["mode"] == "PPO":
+        if self.route_state and self.route_state["mode"] == "Policy":
             self._send("manual")
             return
         if not Path(self.checkpoint.get()).is_file():
@@ -830,6 +1062,7 @@ class Studio:
 
     def _poll(self):
         live = None
+        workers_changed = False
         for _ in range(60):
             try:
                 item = self.incoming.get_nowait()
@@ -839,10 +1072,19 @@ class Studio:
                 if live and "image" not in item and "image" in live:
                     item["image"] = live["image"]
                 live = item
+            elif item["kind"] == "workers":
+                for row in item["rows"]:
+                    previous = self.worker_rows.get(row["worker"], {})
+                    if row.get("trip") == previous.get("trip") and "image" in previous and "image" not in row:
+                        row["image"] = previous["image"]
+                    self.worker_rows[row["worker"]] = dict(row, phase=item["phase"])
+                workers_changed = True
             else:
                 self._handle(item)
         if live is not None and self.mode == "live":
             self._telemetry(live)
+        if workers_changed:
+            self._paint_workers()
         self.root.after(65, self._poll)
 
     def _handle(self, item):
@@ -868,17 +1110,30 @@ class Studio:
             self.metrics["steps"].set(f"{steps:,} / {target:,}")
             elapsed = time.monotonic() - self.progress_start
             if steps > 0 and not self.training_paused:
-                self.run_title.set(f"{self.latest_run.name}   ·   {steps / max(elapsed, 1):.1f} steps/s")
+                self.metrics["rate"].set(f"{steps / max(elapsed, 1):,.1f}")
         elif kind == "episode":
             self.history.append((item["steps"], item["reward"], item["success"]))
             recent = self.history[-20:]
             self.metrics["reward"].set(f"{sum(row[1] for row in recent) / len(recent):.1f}")
-            self.metrics["success"].set(f"{sum(row[2] for row in recent) / len(recent):.0%}")
+            self.episode_count += 1
+            self.success_count += int(item["success"])
+            self.outcomes[item["reason"]] = self.outcomes.get(item["reason"], 0) + 1
+            self.metrics["episodes"].set(f"{self.episode_count:,}")
+            self.metrics["success"].set(f"{self.success_count / self.episode_count:.0%}")
+            self._training_episode_row("Training", item["steps"], item)
             self._append_log(f"{item['steps']:,} steps  |  {item['reason']}  |  reward {item['reward']:.2f}")
             self._paint_chart()
         elif kind == "evaluation":
-            self.metrics["eval"].set(f"{item['success']:.0%}")
+            self.metrics["eval"].set(f"{item['success']:.0%} / {item['reward']:.1f}")
+            for episode in item.get("episodes", []):
+                self._training_episode_row("Evaluation", item["steps"], episode)
             self._append_log(f"Evaluation at {item['steps']:,} steps: {item['success']:.0%} success, {item['reward']:.2f} mean reward")
+        elif kind == "training_metrics":
+            self.optimizer_data.delete(*self.optimizer_data.get_children())
+            for name, count in sorted(self.outcomes.items(), key=lambda item: -item[1]):
+                self.optimizer_data.insert("", "end", values=(name, f"{count:,}"))
+            for name, value in sorted(item["metrics"].items()):
+                self.optimizer_data.insert("", "end", values=(name.replace("_", " ").capitalize(), f"{value:,.4g}"))
         elif kind == "saved":
             self._append_log(f"Saved {item['path']}")
             self.status.set(f"Saved checkpoint  ·  {item['path']}")
@@ -926,7 +1181,7 @@ class Studio:
         self.distance.set(f"{data['remaining']:.0f} m to goal")
         self.episode.set(f"Trip {data['trip']}   ·   {data['reason']}   ·   {data['return']:.1f} reward")
         self.active_policy.set(f"{data['model']}  ·  {data['policy_steps']:,} steps" if data["model"] else "")
-        self.toggle.configure(text="Manual mode  [I]" if data["mode"] == "PPO" else "Enable PPO  [I]")
+        self.toggle.configure(text="Manual mode  [I]" if data["mode"] == "Policy" else "Enable policy  [I]")
         self.toggle.state(["!disabled"])
         self.pause_live.configure(text="Resume drive" if data["paused"] else "Pause drive")
         if "image" in data:
@@ -1051,7 +1306,11 @@ class Studio:
 
     def _finish_close(self):
         if self.worker:
-            self.worker.terminate()
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.worker.pid)], capture_output=True,
+                               creationflags=subprocess.CREATE_NO_WINDOW)
+            else:
+                self.worker.terminate()
         try:
             self._stop_owned_server()
         except OSError as error:

@@ -68,7 +68,7 @@ def connect(config, controls):
         try:
             with socket.create_connection((config["host"], config["port"]), timeout=0.4):
                 pass
-            client = carla.Client(config["host"], config["port"])
+            client = carla.Client(config["host"], config["port"], 2)
             client.set_timeout(2)
             version = client.get_server_version()
             if not version.startswith("0.9.15"):
@@ -85,8 +85,8 @@ def connect(config, controls):
 
 def live(env, config, controls):
     from PIL import Image
-    from carla_env import FIXED_DELTA
     from policy import load_policy
+    from training_session import DISCRETE_ACTIONS, load_studio_policy, training_metadata
 
     mode = "Manual"
     policy = None
@@ -101,25 +101,34 @@ def live(env, config, controls):
     obs, info = env.reset(seed=seed)
     view = config.get("view", "Chase")
     if view != "Chase":
-        env.set_camera_view(view)
+        env.unwrapped.set_camera_view(view)
     emit("status", text="Manual driving ready")
 
     def restart_trip():
         nonlocal obs, info, episode_done, paused, last_camera
         obs, info = env.reset(seed=seed)
         if view != "Chase":
-            env.set_camera_view(view)
+            env.unwrapped.set_camera_view(view)
         episode_done = False
         paused = False
         last_camera = -1
 
     def enable_policy(path):
         nonlocal mode, checkpoint, policy, policy_steps
-        if mode == "PPO" and path == checkpoint:
+        if mode == "Policy" and path == checkpoint:
             return
-        policy, policy_steps = load_policy(path)
+        selected = training_metadata(path)
+        current = config.get("training_policy")
+        if selected is None and current is None:
+            policy, policy_steps = load_policy(path)
+        elif (selected is not None and current is not None
+              and selected["algorithm"] == current["algorithm"]
+              and selected["observation_source"] == current["observation_source"]):
+            policy, policy_steps = load_studio_policy(path, selected, env)
+        else:
+            raise ValueError("Start Watch checkpoint from the selected checkpoint's run folder to use its observation source.")
         checkpoint = path
-        mode = "PPO"
+        mode = "Policy"
 
     checkpoint = config["checkpoint"]
     if config.get("auto_policy"):
@@ -134,7 +143,7 @@ def live(env, config, controls):
                 paused = not paused
             elif kind == "camera":
                 view = command["view"]
-                env.set_camera_view(view)
+                env.unwrapped.set_camera_view(view)
             elif kind == "manual":
                 mode = "Manual"
             elif kind == "policy":
@@ -143,27 +152,30 @@ def live(env, config, controls):
                 except (OSError, ValueError, RuntimeError, KeyError, zipfile.BadZipFile) as error:
                     emit("status", text=f"Checkpoint could not load: {error}")
                 else:
-                    if mode == "PPO" and episode_done:
+                    if mode == "Policy" and episode_done:
                         restart_trip()
             elif kind == "reset":
-                env.goal_distance = command.get("goal", goal)
-                env.max_steps = command.get("max_steps", env.max_steps)
+                env.unwrapped.goal_distance = command.get("goal", goal)
+                env.unwrapped.max_steps = command.get("max_steps", env.unwrapped.max_steps)
                 seed = command.get("seed", seed)
                 view = command.get("view", view)
                 restart_trip()
         if not paused and not episode_done:
-            if mode == "PPO":
+            if mode == "Policy":
                 action, _ = policy.predict(obs, deterministic=True)
             else:
                 action = [int("right" in keys) - int("left" in keys),
                           int("up" in keys) - int("down" in keys)]
+                if getattr(env.action_space, "n", None) is not None:
+                    action = min(range(len(DISCRETE_ACTIONS)), key=lambda index:
+                                 sum((a - b) ** 2 for a, b in zip(DISCRETE_ACTIONS[index], action)))
             obs, _, terminated, truncated, info = env.step(action)
             episode_done = terminated or truncated
         if start - last_publish >= 0.08:
             data = dict(info, mode=mode, paused=paused, policy_steps=policy_steps,
-                        model=Path(checkpoint).name if mode == "PPO" else "")
-            with env.camera_lock:
-                frame = env.frame
+                        model=Path(checkpoint).name if mode == "Policy" else "")
+            with env.unwrapped.camera_lock:
+                frame = env.unwrapped.frame
             if frame is not None and frame[0] != last_camera:
                 last_camera, width, height, pixels = frame
                 image = Image.frombytes("RGB", (width, height), pixels, "raw", "BGRX")
@@ -172,7 +184,7 @@ def live(env, config, controls):
                 data["image"] = base64.b64encode(buffer.getvalue()).decode("ascii")
             emit("telemetry", **data)
             last_publish = start
-        controls.stop.wait(max(0.0, FIXED_DELTA - (time.monotonic() - start)))
+        controls.stop.wait(max(0.0, env.unwrapped.control_delta - (time.monotonic() - start)))
 
 
 def evaluate(model, env, seed, episodes, controls):
@@ -308,6 +320,20 @@ def main():
 
             run_final_test(client, config["checkpoint"], config["report"], controls.stop.is_set, emit)
             return
+        if args.mode == "train" and "algorithm" in config:
+            from training_session import train_session
+
+            train_session(config, controls, emit, client)
+            return
+        if args.mode == "live" and config.get("checkpoint"):
+            from training_session import make_driving_env, training_metadata
+
+            metadata = training_metadata(config["checkpoint"])
+            if metadata is not None:
+                live_config = {**metadata, **config, "town": config["town"] or metadata["town"]}
+                env = make_driving_env(client, live_config, config["port"], camera=True, cancel=controls.stop.is_set)
+                live(env, dict(config, training_policy=metadata), controls)
+                return
         env = CarlaEnv(
             client, town=config["town"], goal_distance=config["goal"],
             max_steps=config["max_steps"], camera=args.mode == "live",

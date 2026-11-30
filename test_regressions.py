@@ -3,15 +3,19 @@
 import io
 import json
 import tempfile
+import threading
 import tkinter as tk
 import unittest
 import zipfile
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from architecture import MAX_LAYERS, checkpoint_metadata
+from carla_env import CarlaEnv
 from studio import Studio
+from training_session import evaluate, load_studio_policy, make_env, start_worker_server, training_metadata
 
 
 def space(size):
@@ -124,6 +128,125 @@ class FinalTestLifecycleTests(unittest.TestCase):
         self.assertIn("actor RPC lost", warnings)
 
 
+class TrainingLifecycleTests(unittest.TestCase):
+    def test_worker_readiness_requires_a_carla_snapshot(self):
+        config = {"server": "CarlaUE4.exe", "town": "Town01", "port": 2000, "workers": 2,
+                  "renderer": "-dx11", "observation_source": "oracle", "visual": True}
+        controls = SimpleNamespace(stop=Mock())
+        controls.stop.is_set.return_value = False
+        process = Mock()
+        process.poll.return_value = None
+        client = Mock()
+        world = Mock()
+        world.get_snapshot.side_effect = [SimpleNamespace(frame=0), SimpleNamespace(frame=100)]
+        client.get_world.side_effect = [RuntimeError("stream not ready"), world, world]
+        with ExitStack() as stack, patch("training_session.socket.socket"), \
+                patch("training_session.socket.create_connection"), \
+                patch("training_session.subprocess.Popen", return_value=process), \
+                patch("training_session.stop_server"), \
+                patch("training_session.connect_worker", return_value=client):
+            ready = start_worker_server(config, 1, controls, Mock(), stack, Path("."))
+        self.assertIs(ready, client)
+        self.assertEqual(client.get_world.call_count, 3)
+        self.assertEqual(world.get_snapshot.call_count, 2)
+        self.assertEqual(controls.stop.wait.call_count, 2)
+
+    def test_monitor_creation_failure_releases_world(self):
+        config = {"host": "127.0.0.1", "port": 2000, "visual": True}
+        env = Mock()
+        with patch("training_session.make_driving_env", return_value=env), \
+                patch("training_session.TrainingView"), \
+                patch("training_session.Monitor", side_effect=PermissionError("episode log is locked")):
+            with self.assertRaisesRegex(PermissionError, "episode log is locked"):
+                make_env(config, 0, Path("."), client=Mock())
+        env.close.assert_called_once()
+
+    def test_worker_opens_rpc_client_only_after_tcp_is_reachable(self):
+        config = {"server": "CarlaUE4.exe", "town": "Town01", "port": 2000, "workers": 2,
+                  "renderer": "-dx11", "observation_source": "oracle", "visual": True}
+        controls = SimpleNamespace(stop=Mock())
+        controls.stop.is_set.return_value = False
+        process = Mock()
+        process.poll.return_value = None
+        client = Mock()
+        client.get_world.return_value.get_snapshot.return_value.frame = 100
+        with ExitStack() as stack, patch("training_session.socket.socket"), \
+                patch("training_session.socket.create_connection", side_effect=[OSError("starting"), nullcontext()]) as tcp, \
+                patch("training_session.subprocess.Popen", return_value=process), \
+                patch("training_session.stop_server"), patch("training_session.connect_worker") as rpc:
+            def create_client(*_):
+                self.assertEqual(tcp.call_count, 2)
+                return client
+
+            rpc.side_effect = create_client
+            self.assertIs(start_worker_server(config, 1, controls, Mock(), stack, Path(".")), client)
+
+    def test_cancelled_evaluation_leaves_current_trips_in_place(self):
+        env = Mock(num_envs=1)
+        stop = threading.Event()
+        stop.set()
+        self.assertEqual(evaluate(Mock(), env, {"seed": 42, "eval_episodes": 3},
+                                  SimpleNamespace(stop=stop), Mock()), [])
+        env.reset.assert_not_called()
+        env.env_method.assert_not_called()
+
+    def test_late_sensor_callbacks_cannot_cross_trip_boundaries(self):
+        env = CarlaEnv(Mock(), camera=True)
+        env._find_trip = Mock(side_effect=((Mock(id=4), Mock()), (Mock(id=5), Mock())))
+        env._warmup = Mock()
+        env._observe = Mock()
+        env.telemetry = Mock(return_value={})
+        contact_1, camera_1, contact_2, camera_2 = [Mock(id=index, is_alive=True) for index in range(4)]
+        env.world.spawn_actor.side_effect = (contact_1, camera_1, contact_2, camera_2)
+        image = SimpleNamespace(frame=10, width=1, height=1, raw_data=b"first")
+        impact = SimpleNamespace(normal_impulse=Mock(**{"length.return_value": 25}))
+        env.reset()
+        first_frame = camera_1.listen.call_args.args[0]
+        first_impact = contact_1.listen.call_args.args[0]
+        first_frame(image)
+        self.assertEqual(env.frame[0], 10)
+        env.reset()
+        first_frame(image)
+        first_impact(impact)
+        self.assertIsNone(env.frame)
+        self.assertFalse(env.collision.is_set())
+        second_frame = camera_2.listen.call_args.args[0]
+        second_frame(SimpleNamespace(frame=22, width=1, height=1, raw_data=b"current"))
+        second_frame(SimpleNamespace(frame=21, width=1, height=1, raw_data=b"late"))
+        self.assertEqual(env.frame, (22, 1, 1, b"current"))
+        contact_2.listen.call_args.args[0](impact)
+        self.assertTrue(env.collision.is_set())
+
+
+class TrainingCheckpointTests(unittest.TestCase):
+    def test_invalid_run_metadata_is_reported_as_a_checkpoint_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / "run.json").write_text("[]", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "run.json.*object"):
+                training_metadata(path / "best.zip")
+
+    def test_corrupt_training_checkpoint_weights_report_a_readable_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "best.zip"
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("policy.pth", b"")
+                archive.writestr("data", '{"num_timesteps": 12}')
+            with patch("training_session.create_model"):
+                with self.assertRaisesRegex(ValueError, "Checkpoint policy weights"):
+                    load_studio_policy(path, {"batch": 2, "rollout": 4}, Mock())
+
+    def test_invalid_training_checkpoint_timestep_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "best.zip"
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("policy.pth", b"mocked weights")
+                archive.writestr("data", '{"num_timesteps": null}')
+            with patch("training_session.create_model"), patch("training_session.torch.load", return_value={}):
+                with self.assertRaisesRegex(ValueError, "timestep count"):
+                    load_studio_policy(path, {"batch": 2, "rollout": 4}, Mock())
+
+
 class StudioTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -199,6 +322,32 @@ class StudioTests(unittest.TestCase):
                 self.ui._config("train", False)
         finally:
             self.ui.inputs["steps"].set("10000")
+
+    def test_training_sources_and_algorithms_reach_worker_configuration(self):
+        ui = self.ui
+        ui.tabs.select(ui.training_tab)
+        previous_server = ui.server.get()
+        ui.server.set(str(Path(__file__).resolve().parents[1] / "WindowsNoEditor"))
+        ui.worker_count.set("2")
+        ui.visual_training.set(True)
+        try:
+            for name, source in (("DIO-54 CNN", "dio54"), ("CARLA Oracle", "oracle")):
+                ui.observation_source.set(name)
+                for algorithm in ("PPO", "TD3", "SAC", "DQN"):
+                    ui.algorithm.set(algorithm)
+                    ui._training_options_changed()
+                    settings = ui._config("train", False)
+                    self.assertEqual((settings["observation_source"], settings["algorithm"],
+                                      settings["workers"], settings["visual"]), (source, algorithm, 2, True))
+            self.root.update_idletasks()
+            self.assertGreaterEqual(ui.start_training.winfo_height(), ui.start_training.winfo_reqheight())
+        finally:
+            ui.algorithm.set("PPO")
+            ui.observation_source.set("CARLA Oracle")
+            ui.worker_count.set("1")
+            ui.visual_training.set(False)
+            ui.server.set(previous_server)
+            ui._training_options_changed()
 
 
 if __name__ == "__main__":

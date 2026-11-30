@@ -1,6 +1,7 @@
 carla==0.9.15
 gymnasium==1.0.0
 numpy==1.24.4
+opencv-python-headless>=4.10,<6
 Pillow==10.4.0
 stable-baselines3==2.4.1
 torch==2.4.1
