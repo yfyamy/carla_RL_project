@@ -1,0 +1,190 @@
+{
+  "source_manifest": "samples.json",
+  "approved_presets": [
+    {
+      "id": "C0",
+      "label": "Clear daylight",
+      "group": "00_clear",
+      "weather": {
+        "sun_altitude_angle": 58,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18
+      },
+      "streetlights_on": false
+    },
+    {
+      "id": "N1",
+      "label": "Dusk",
+      "group": "01_night",
+      "weather": {
+        "sun_altitude_angle": 6,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18
+      },
+      "streetlights_on": true
+    },
+    {
+      "id": "N2",
+      "label": "Night with streetlights",
+      "group": "01_night",
+      "weather": {
+        "sun_altitude_angle": -18,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18
+      },
+      "streetlights_on": true
+    },
+    {
+      "id": "R1",
+      "label": "Wet road after rain",
+      "group": "02_rain",
+      "weather": {
+        "sun_altitude_angle": 58,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18,
+        "cloudiness": 45,
+        "wetness": 65,
+        "precipitation_deposits": 18
+      },
+      "streetlights_on": false
+    },
+    {
+      "id": "R2",
+      "label": "Light rain",
+      "group": "02_rain",
+      "weather": {
+        "sun_altitude_angle": 58,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18,
+        "cloudiness": 62,
+        "precipitation": 24,
+        "wetness": 66,
+        "precipitation_deposits": 22,
+        "wind_intensity": 15
+      },
+      "streetlights_on": false
+    },
+    {
+      "id": "R3",
+      "label": "Moderate rain",
+      "group": "02_rain",
+      "weather": {
+        "sun_altitude_angle": 58,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18,
+        "cloudiness": 80,
+        "precipitation": 49,
+        "wetness": 82,
+        "precipitation_deposits": 38,
+        "wind_intensity": 32
+      },
+      "streetlights_on": false
+    },
+    {
+      "id": "R4",
+      "label": "Heavy rain",
+      "group": "02_rain",
+      "weather": {
+        "sun_altitude_angle": 58,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18,
+        "cloudiness": 95,
+        "precipitation": 78,
+        "wetness": 93,
+        "precipitation_deposits": 55,
+        "wind_intensity": 54,
+        "fog_density": 12
+      },
+      "streetlights_on": false
+    },
+    {
+      "id": "F1",
+      "label": "Light fog",
+      "group": "03_fog",
+      "weather": {
+        "sun_altitude_angle": 58,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18,
+        "cloudiness": 35,
+        "fog_density": 18,
+        "fog_distance": 24
+      },
+      "streetlights_on": false
+    },
+    {
+      "id": "F2",
+      "label": "Moderate fog",
+      "group": "03_fog",
+      "weather": {
+        "sun_altitude_angle": 58,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18,
+        "cloudiness": 45,
+        "fog_density": 37,
+        "fog_distance": 12
+      },
+      "streetlights_on": false
+    },
+    {
+      "id": "NR1",
+      "label": "Light rain at night",
+      "group": "04_night_rain",
+      "weather": {
+        "sun_altitude_angle": -18,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18,
+        "cloudiness": 65,
+        "precipitation": 25,
+        "wetness": 70,
+        "precipitation_deposits": 24
+      },
+      "streetlights_on": true
+    },
+    {
+      "id": "NR2",
+      "label": "Moderate rain at night",
+      "group": "04_night_rain",
+      "weather": {
+        "sun_altitude_angle": -18,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18,
+        "cloudiness": 83,
+        "precipitation": 50,
+        "wetness": 85,
+        "precipitation_deposits": 45,
+        "wind_intensity": 31,
+        "fog_density": 9
+      },
+      "streetlights_on": true
+    }
+  ],
+  "excluded_by_reviewer": [
+    {
+      "id": "N3",
+      "label": "Night with headlights only",
+      "group": "01_night",
+      "weather": {
+        "sun_altitude_angle": -28,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18
+      },
+      "streetlights_on": false,
+      "reason": "too severe"
+    },
+    {
+      "id": "F3",
+      "label": "Dense fog",
+      "group": "03_fog",
+      "weather": {
+        "sun_altitude_angle": 58,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18,
+        "cloudiness": 55,
+        "fog_density": 62,
+        "fog_distance": 4
+      },
+      "streetlights_on": false,
+      "reason": "too severe"
+    }
+  ]
+}

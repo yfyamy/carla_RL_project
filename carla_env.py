@@ -8,14 +8,12 @@ import carla
 import gymnasium as gym
 import numpy as np
 
+from driving_contract import BASE_SPEED, GOAL_SCALE, LOOKAHEAD
 from policy import ACTIONS, OBSERVATIONS
 
 
 RAY_ANGLES = tuple(range(-60, 61, 15))
 RAY_RANGE = 10.0
-LOOKAHEAD = np.array([2.0, 4.0, 8.0, 400.0 / 30.0])
-GOAL_SCALE = 200.0
-BASE_SPEED = 500.0 / 30.0
 FIXED_DELTA = 4.0 / 60.0
 REWARDS = {
     "progress_gain": 1.0, "max_speed_reward": 0.0, "lane_penalty": 0.12,
@@ -118,19 +116,22 @@ class CarlaEnv(gym.Env):
         self.camera_lock = threading.Lock()
         self.sensor_generation = 0
         self.collision = threading.Event()
+        self.collision_frame = None
         self.episode = 0
         self.route = None
         settings = self.world.get_settings()
         settings.synchronous_mode = True
         settings.fixed_delta_seconds = decision_delta
+        if decision_delta == .10:
+            settings.substepping = True
+            settings.max_substep_delta_time = .01
+            settings.max_substeps = 10
         settings.no_rendering_mode = not (camera or render_sensors)
         self.world.apply_settings(settings)
 
-    def _find_trip(self):
+    def trip_candidates(self, rng):
         spawns = self.map.get_spawn_points()
-        blueprint = self.world.get_blueprint_library().find("vehicle.tesla.model3")
-        blueprint.set_attribute("role_name", "carla_rl_studio")
-        for index in self.np_random.permutation(len(spawns))[:80]:
+        for index in rng.permutation(len(spawns))[:80]:
             if self.cancel():
                 raise InterruptedError("Trip setup stopped")
             spawn = spawns[index]
@@ -144,17 +145,26 @@ class CarlaEnv(gym.Env):
                 choices = sorted(previous.next(2.0), key=lambda waypoint: waypoint.id)
                 if not choices:
                     break
-                following = choices[int(self.np_random.integers(len(choices)))]
+                following = choices[int(rng.integers(len(choices)))]
                 increment = np.linalg.norm(xy(following.transform.location) - xy(previous.transform.location))
                 if increment < 0.1:
                     break
                 distance += increment
                 waypoints.append(following)
             if distance >= self.goal_distance:
-                vehicle = self.world.try_spawn_actor(blueprint, spawn)
-                if vehicle is not None:
-                    self.route_waypoints = waypoints
-                    return vehicle, Route(waypoints)
+                yield spawn, waypoints
+
+    def _find_trip(self, fixed_trip=None):
+        blueprint = self.world.get_blueprint_library().find("vehicle.tesla.model3")
+        blueprint.set_attribute("role_name", "carla_rl_studio")
+        candidates = (fixed_trip,) if fixed_trip is not None else self.trip_candidates(self.np_random)
+        for spawn, waypoints in candidates:
+            vehicle = self.world.try_spawn_actor(blueprint, spawn)
+            if vehicle is not None:
+                self.route_waypoints = waypoints
+                return vehicle, Route(waypoints)
+        if fixed_trip is not None:
+            raise RuntimeError("The fixed departure was occupied.")
         raise RuntimeError("No clear route found for this map and goal distance.")
 
     def reset(self, *, seed=None, options=None):
@@ -162,7 +172,8 @@ class CarlaEnv(gym.Env):
         self._remove_actors()
         self.episode += 1
         generation = self.sensor_generation
-        self.vehicle, self.route = self._find_trip()
+        fixed_trip = (options or {}).get("fixed_trip")
+        self.vehicle, self.route = self._find_trip() if fixed_trip is None else self._find_trip(fixed_trip)
         self.progress = self.furthest = self.idle_anchor = self.total_reward = 0.0
         self.steps = self.idle_steps = 0
         self.reason = "Driving"
@@ -207,6 +218,8 @@ class CarlaEnv(gym.Env):
         if event.normal_impulse.length() > 20:
             with self.camera_lock:
                 if generation == self.sensor_generation:
+                    if self.collision_frame is None or event.frame < self.collision_frame:
+                        self.collision_frame = event.frame
                     self.collision.set()
 
     @staticmethod
@@ -281,6 +294,9 @@ class CarlaEnv(gym.Env):
         observation = np.array([*self.rays, *route, 0, 0, 0, 0, 1], dtype=np.float32)
         return np.clip(observation, -1.0, 1.0)
 
+    def _waiting_at_red(self):
+        return False
+
     def step(self, action):
         self.vehicle.apply_control(action_to_control(action))
         self._advance()
@@ -293,6 +309,8 @@ class CarlaEnv(gym.Env):
         self.idle_steps += 1
         if self.furthest >= self.idle_anchor + 0.2:
             self.idle_anchor = self.furthest
+            self.idle_steps = 0
+        elif self._waiting_at_red():
             self.idle_steps = 0
         lateral = abs(self.lane_offset) / self.lane_width
         edge = max(0.0, min(1.0, (lateral - 0.25) * 4.0))
@@ -347,6 +365,7 @@ class CarlaEnv(gym.Env):
         with self.camera_lock:
             self.sensor_generation += 1
             self.frame = None
+            self.collision_frame = None
             self.collision.clear()
         for sensor in self.sensors:
             if sensor.is_alive:

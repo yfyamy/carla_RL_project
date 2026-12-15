@@ -1,0 +1,5 @@
+condition,camera,valid,goals,completion,checkpoint_score,mean_progress_m,mean_abs_lateral_m,mean_abs_heading_error_deg,safety_failures,straight_gate
+paper_comparable_centered,live_rgb,32,30,0.9375,4.84375,41.0675096543283,0.7723916612398379,1.704595268373244,2,False
+paper_comparable_centered,fixed_image,32,0,0.0,1.0,10.57394798934492,0.6373109309183793,7.175697075522662,32,False
+robust_recovery,live_rgb,32,31,0.96875,4.90625,41.266442511635304,0.8574855115011716,2.4065730806131396,1,False
+robust_recovery,fixed_image,32,0,0.0,0.59375,10.498634026698458,0.8529597436671219,9.315342920227158,32,False

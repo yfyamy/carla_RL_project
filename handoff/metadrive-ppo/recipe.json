@@ -1,0 +1,163 @@
+{
+  "camera": {
+    "width": 160,
+    "height": 96,
+    "channels": "RGB",
+    "fov_deg": 90.0,
+    "mount_x_m": 0.8,
+    "mount_z_m": 1.45,
+    "pitch_deg": -4.0,
+    "sensor_hz": 10,
+    "frame_history": 3,
+    "frame_order": "oldest to newest",
+    "input_scale": "uint8 RGB / 255 -> float32 [0,1]"
+  },
+  "observation_contract": {
+    "status": "PASS",
+    "shape": [
+      10
+    ],
+    "dtype": "float32",
+    "features": [
+      "cnn_lane_offset_m",
+      "cnn_lane_heading_error_rad",
+      "cnn_lane_center_5m_m",
+      "cnn_lane_center_10m_m",
+      "cnn_lane_center_15m_m",
+      "measured_speed_mps",
+      "imu_yaw_rate_rad_s",
+      "measured_front_steering_deg",
+      "imu_longitudinal_accel_mps2",
+      "imu_lateral_accel_mps2"
+    ],
+    "scales": {
+      "cnn_lane_offset_m": 1.75,
+      "cnn_lane_heading_error_rad": 0.8,
+      "cnn_lane_center_5m_m": 2.0,
+      "cnn_lane_center_10m_m": 3.0,
+      "cnn_lane_center_15m_m": 5.0,
+      "measured_speed_mps": 6.0,
+      "imu_yaw_rate_rad_s": 0.85,
+      "measured_front_steering_deg": 35.0,
+      "imu_longitudinal_accel_mps2": 12.0,
+      "imu_lateral_accel_mps2": 8.0
+    },
+    "normalization": "divide by the corresponding scale, then clip to [-1, 1]",
+    "sources": {
+      "vision": "five native estimates from the frozen epoch-18 CNN",
+      "speed": "speed magnitude from the current actor snapshot",
+      "imu": "body-mounted CARLA IMU, gyro z and accelerometer x/y",
+      "steering": "mean physics angle of front-left and front-right wheels"
+    }
+  },
+  "ppo": {
+    "algorithm": "SB3 PPO",
+    "policy": "MlpPolicy",
+    "policy_input_shape": [
+      10
+    ],
+    "policy_input_features": [
+      "cnn_lane_offset_m",
+      "cnn_lane_heading_error_rad",
+      "cnn_lane_center_5m_m",
+      "cnn_lane_center_10m_m",
+      "cnn_lane_center_15m_m",
+      "measured_speed_mps",
+      "imu_yaw_rate_rad_s",
+      "measured_front_steering_deg",
+      "imu_longitudinal_accel_mps2",
+      "imu_lateral_accel_mps2"
+    ],
+    "policy_output_shape": [
+      1
+    ],
+    "action_range": [
+      -1.0,
+      1.0
+    ],
+    "action_to_steering": "applied_steering = clip(action,-1,1)*0.45",
+    "policy_kwargs": {
+      "net_arch": {
+        "pi": [
+          64,
+          64
+        ],
+        "vf": [
+          64,
+          64
+        ]
+      },
+      "activation_fn": "Tanh"
+    },
+    "seed": 42,
+    "device": "cpu",
+    "learning_rate": 0.0003,
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "clip_range": 0.2,
+    "n_steps": 512,
+    "batch_size": 64,
+    "n_epochs": 5,
+    "total_timesteps": 65536,
+    "expected_policy_updates": 128,
+    "torch_threads": 2
+  },
+  "steering_limit": 0.45,
+  "speed_controller": {
+    "target_speed_mps": 3.0,
+    "speed_kp": 0.2,
+    "cruise_throttle": 0.18,
+    "max_throttle": 0.6,
+    "speed_brake_rule": "same frozen P speed loop from lane comparison"
+  },
+  "reward_weights": {
+    "progress_per_new_furthest_meter": 1.0,
+    "true_lateral_offset_penalty_per_m_s": 0.02,
+    "steering_change_penalty_per_unit": 0.05,
+    "goal_bonus": 10.0,
+    "lane_departure_penalty": 15.0,
+    "collision_penalty": 15.0,
+    "stall_penalty": 5.0,
+    "timeout_penalty": 5.0
+  },
+  "termination": {
+    "goal_progress_m": 24.0,
+    "lane_departure": "abs(true fixed-lane offset) > half lane width for 2 consecutive 0.1s steps",
+    "stall": "5.0 simulated seconds without 0.4m new progress",
+    "time_limit_steps": 300,
+    "time_limit_seconds": 30.0,
+    "collision": "collision sensor reports an event"
+  },
+  "source_ppo_sha256": "b808b1ced57670a3c354b3c86d9642ae2df99f3b8c24ac129b2c4f2a5f79afa5",
+  "source_lane_cnn_sha256": "c3617aa22f4ea92353a710610478e9f3c9977a00bf128d4d9f3ab3af2409cf56",
+  "evaluation": {
+    "fixed_controller": {
+      "attempts": 24,
+      "valid_attempts": 24,
+      "invalid_attempts": 0,
+      "completed": 19,
+      "completion_rate": 0.7916666666666666,
+      "lane_departures": 5,
+      "collisions": 0,
+      "stalls": 0,
+      "timeouts": 0,
+      "mean_abs_true_lateral_error_m": 0.5693369559885034,
+      "mean_route_progress_m": 22.029708128627913,
+      "mean_speed_mps": 2.682046932035829
+    },
+    "sensor_rich_ppo": {
+      "attempts": 24,
+      "valid_attempts": 24,
+      "invalid_attempts": 0,
+      "completed": 11,
+      "completion_rate": 0.4583333333333333,
+      "lane_departures": 12,
+      "collisions": 1,
+      "stalls": 0,
+      "timeouts": 0,
+      "mean_abs_true_lateral_error_m": 0.4820443425625487,
+      "mean_route_progress_m": 17.059106486246808,
+      "mean_speed_mps": 2.4885456324391764
+    }
+  }
+}

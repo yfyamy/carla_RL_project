@@ -1,0 +1,5 @@
+source,device,sample_count,first_sample,last_sample,sampled_seconds,peak_device_gpu_utilization_pct,peak_device_memory_used_mib,scope_note
+D:\windows\carla\model_d\continuations\phase2_campaign\gentle_seed42\hardware.csv,NVIDIA GeForce RTX 5060 Laptop GPU,860,2026/12/14 12:20:50.816,2026/12/14 12:49:36.687,1725.871,96.0,7680.0,whole-device sampling; not attributed to an individual process
+D:\windows\carla\model_d\continuations\replications\seed43\hardware.csv,NVIDIA GeForce RTX 5060 Laptop GPU,48,2026/12/14 13:22:11.630,2026/12/14 14:04:30.492,2538.862,47.0,5293.0,whole-device sampling; not attributed to an individual process
+D:\windows\carla\model_d\continuations\replications\seed44\hardware.csv,NVIDIA GeForce RTX 5060 Laptop GPU,61,2026/12/14 14:05:24.404,2026/12/14 14:59:20.570,3236.166,92.0,5261.0,whole-device sampling; not attributed to an individual process
+D:\windows\carla\model_d\continuations\straight_s42\hardware.csv,NVIDIA GeForce RTX 5060 Laptop GPU,943,2026/12/12 23:14:03.032,2026/12/14 12:16:54.721,133371.689,97.0,7755.0,whole-device sampling; not attributed to an individual process

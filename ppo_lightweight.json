@@ -1,0 +1,21 @@
+{
+  "name": "ppo_lightweight",
+  "backend": "lightweight",
+  "observation_source": "oracle",
+  "vector_envs": 512,
+  "rollout": 64,
+  "batch": 2048,
+  "epochs": 3,
+  "gamma": 0.99,
+  "entropy": 0.005,
+  "eval_episodes": 32,
+  "eval_every": 65536,
+  "checkpoint_every": 262144,
+  "stop_mode": "budget_or_plateau",
+  "steps": 2097152,
+  "early_stop": {
+    "min_steps": 786432,
+    "patience": 5,
+    "min_improvement": 0.5
+  }
+}

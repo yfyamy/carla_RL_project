@@ -1,0 +1,500 @@
+{
+  "created_utc": "2026-11-23T13:50:51.969786+00:00",
+  "map": "Carla/Maps/Town10HD_Opt",
+  "quality": "Epic",
+  "rgb_size": [
+    640,
+    384
+  ],
+  "streetlight_count": 305,
+  "scenes": {
+    "bend_route_id": "fresh_right_road6_s40",
+    "bend_station_m": 40.0,
+    "intersection_road_id": 22,
+    "intersection_lane_id": 2,
+    "intersection_road_station_m": 24.84018763249653,
+    "traffic_light_opendrive_id": "944"
+  },
+  "samples": [
+    {
+      "id": "C0",
+      "label": "Clear daylight",
+      "group": "00_clear",
+      "frame": 43,
+      "weather": {
+        "sun_altitude_angle": 58,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18
+      },
+      "streetlights_on": false,
+      "files": {
+        "bend": "00_clear/C0_clear_daylight/bend.png",
+        "intersection": "00_clear/C0_clear_daylight/intersection.png"
+      },
+      "camera_pose": {
+        "bend": [
+          -101.35530853271484,
+          -42.20576477050781,
+          1.649999976158142,
+          -3.999997615814209,
+          -63.13338088989258,
+          1.0698229857553088e-07
+        ],
+        "intersection": [
+          -41.82429504394531,
+          -19.261568069458008,
+          1.649999976158142,
+          -4.000004291534424,
+          -89.56768798828125,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": "N1",
+      "label": "Dusk",
+      "group": "01_night",
+      "frame": 67,
+      "weather": {
+        "sun_altitude_angle": 6,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18
+      },
+      "streetlights_on": true,
+      "files": {
+        "bend": "01_night/N1_dusk/bend.png",
+        "intersection": "01_night/N1_dusk/intersection.png"
+      },
+      "camera_pose": {
+        "bend": [
+          -101.35530853271484,
+          -42.20576477050781,
+          1.649999976158142,
+          -3.999997615814209,
+          -63.13338088989258,
+          1.0698229857553088e-07
+        ],
+        "intersection": [
+          -41.82429504394531,
+          -19.261568069458008,
+          1.649999976158142,
+          -4.000004291534424,
+          -89.56768798828125,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": "N2",
+      "label": "Night with streetlights",
+      "group": "01_night",
+      "frame": 91,
+      "weather": {
+        "sun_altitude_angle": -18,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18
+      },
+      "streetlights_on": true,
+      "files": {
+        "bend": "01_night/N2_night_with_streetlights/bend.png",
+        "intersection": "01_night/N2_night_with_streetlights/intersection.png"
+      },
+      "camera_pose": {
+        "bend": [
+          -101.35530853271484,
+          -42.20576477050781,
+          1.649999976158142,
+          -3.999997615814209,
+          -63.13338088989258,
+          1.0698229857553088e-07
+        ],
+        "intersection": [
+          -41.82429504394531,
+          -19.261568069458008,
+          1.649999976158142,
+          -4.000004291534424,
+          -89.56768798828125,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": "N3",
+      "label": "Night with headlights only",
+      "group": "01_night",
+      "frame": 115,
+      "weather": {
+        "sun_altitude_angle": -28,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18
+      },
+      "streetlights_on": false,
+      "files": {
+        "bend": "01_night/N3_night_with_headlights_only/bend.png",
+        "intersection": "01_night/N3_night_with_headlights_only/intersection.png"
+      },
+      "camera_pose": {
+        "bend": [
+          -101.35530853271484,
+          -42.20576477050781,
+          1.649999976158142,
+          -3.999997615814209,
+          -63.13338088989258,
+          1.0698229857553088e-07
+        ],
+        "intersection": [
+          -41.82429504394531,
+          -19.261568069458008,
+          1.649999976158142,
+          -4.000004291534424,
+          -89.56768798828125,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": "R1",
+      "label": "Wet road after rain",
+      "group": "02_rain",
+      "frame": 139,
+      "weather": {
+        "sun_altitude_angle": 58,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18,
+        "cloudiness": 45,
+        "wetness": 65,
+        "precipitation_deposits": 18
+      },
+      "streetlights_on": false,
+      "files": {
+        "bend": "02_rain/R1_wet_road_after_rain/bend.png",
+        "intersection": "02_rain/R1_wet_road_after_rain/intersection.png"
+      },
+      "camera_pose": {
+        "bend": [
+          -101.35530853271484,
+          -42.20576477050781,
+          1.649999976158142,
+          -3.999997615814209,
+          -63.13338088989258,
+          1.0698229857553088e-07
+        ],
+        "intersection": [
+          -41.82429504394531,
+          -19.261568069458008,
+          1.649999976158142,
+          -4.000004291534424,
+          -89.56768798828125,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": "R2",
+      "label": "Light rain",
+      "group": "02_rain",
+      "frame": 163,
+      "weather": {
+        "sun_altitude_angle": 58,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18,
+        "cloudiness": 62,
+        "precipitation": 24,
+        "wetness": 66,
+        "precipitation_deposits": 22,
+        "wind_intensity": 15
+      },
+      "streetlights_on": false,
+      "files": {
+        "bend": "02_rain/R2_light_rain/bend.png",
+        "intersection": "02_rain/R2_light_rain/intersection.png"
+      },
+      "camera_pose": {
+        "bend": [
+          -101.35530853271484,
+          -42.20576477050781,
+          1.649999976158142,
+          -3.999997615814209,
+          -63.13338088989258,
+          1.0698229857553088e-07
+        ],
+        "intersection": [
+          -41.82429504394531,
+          -19.261568069458008,
+          1.649999976158142,
+          -4.000004291534424,
+          -89.56768798828125,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": "R3",
+      "label": "Moderate rain",
+      "group": "02_rain",
+      "frame": 187,
+      "weather": {
+        "sun_altitude_angle": 58,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18,
+        "cloudiness": 80,
+        "precipitation": 49,
+        "wetness": 82,
+        "precipitation_deposits": 38,
+        "wind_intensity": 32
+      },
+      "streetlights_on": false,
+      "files": {
+        "bend": "02_rain/R3_moderate_rain/bend.png",
+        "intersection": "02_rain/R3_moderate_rain/intersection.png"
+      },
+      "camera_pose": {
+        "bend": [
+          -101.35530853271484,
+          -42.20576477050781,
+          1.649999976158142,
+          -3.999997615814209,
+          -63.13338088989258,
+          1.0698229857553088e-07
+        ],
+        "intersection": [
+          -41.82429504394531,
+          -19.261568069458008,
+          1.649999976158142,
+          -4.000004291534424,
+          -89.56768798828125,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": "R4",
+      "label": "Heavy rain",
+      "group": "02_rain",
+      "frame": 211,
+      "weather": {
+        "sun_altitude_angle": 58,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18,
+        "cloudiness": 95,
+        "precipitation": 78,
+        "wetness": 93,
+        "precipitation_deposits": 55,
+        "wind_intensity": 54,
+        "fog_density": 12
+      },
+      "streetlights_on": false,
+      "files": {
+        "bend": "02_rain/R4_heavy_rain/bend.png",
+        "intersection": "02_rain/R4_heavy_rain/intersection.png"
+      },
+      "camera_pose": {
+        "bend": [
+          -101.35530853271484,
+          -42.20576477050781,
+          1.649999976158142,
+          -3.999997615814209,
+          -63.13338088989258,
+          1.0698229857553088e-07
+        ],
+        "intersection": [
+          -41.82429504394531,
+          -19.261568069458008,
+          1.649999976158142,
+          -4.000004291534424,
+          -89.56768798828125,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": "F1",
+      "label": "Light fog",
+      "group": "03_fog",
+      "frame": 235,
+      "weather": {
+        "sun_altitude_angle": 58,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18,
+        "cloudiness": 35,
+        "fog_density": 18,
+        "fog_distance": 24
+      },
+      "streetlights_on": false,
+      "files": {
+        "bend": "03_fog/F1_light_fog/bend.png",
+        "intersection": "03_fog/F1_light_fog/intersection.png"
+      },
+      "camera_pose": {
+        "bend": [
+          -101.35530853271484,
+          -42.20576477050781,
+          1.649999976158142,
+          -3.999997615814209,
+          -63.13338088989258,
+          1.0698229857553088e-07
+        ],
+        "intersection": [
+          -41.82429504394531,
+          -19.261568069458008,
+          1.649999976158142,
+          -4.000004291534424,
+          -89.56768798828125,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": "F2",
+      "label": "Moderate fog",
+      "group": "03_fog",
+      "frame": 259,
+      "weather": {
+        "sun_altitude_angle": 58,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18,
+        "cloudiness": 45,
+        "fog_density": 37,
+        "fog_distance": 12
+      },
+      "streetlights_on": false,
+      "files": {
+        "bend": "03_fog/F2_moderate_fog/bend.png",
+        "intersection": "03_fog/F2_moderate_fog/intersection.png"
+      },
+      "camera_pose": {
+        "bend": [
+          -101.35530853271484,
+          -42.20576477050781,
+          1.649999976158142,
+          -3.999997615814209,
+          -63.13338088989258,
+          1.0698229857553088e-07
+        ],
+        "intersection": [
+          -41.82429504394531,
+          -19.261568069458008,
+          1.649999976158142,
+          -4.000004291534424,
+          -89.56768798828125,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": "F3",
+      "label": "Dense fog",
+      "group": "03_fog",
+      "frame": 283,
+      "weather": {
+        "sun_altitude_angle": 58,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18,
+        "cloudiness": 55,
+        "fog_density": 62,
+        "fog_distance": 4
+      },
+      "streetlights_on": false,
+      "files": {
+        "bend": "03_fog/F3_dense_fog/bend.png",
+        "intersection": "03_fog/F3_dense_fog/intersection.png"
+      },
+      "camera_pose": {
+        "bend": [
+          -101.35530853271484,
+          -42.20576477050781,
+          1.649999976158142,
+          -3.999997615814209,
+          -63.13338088989258,
+          1.0698229857553088e-07
+        ],
+        "intersection": [
+          -41.82429504394531,
+          -19.261568069458008,
+          1.649999976158142,
+          -4.000004291534424,
+          -89.56768798828125,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": "NR1",
+      "label": "Light rain at night",
+      "group": "04_night_rain",
+      "frame": 307,
+      "weather": {
+        "sun_altitude_angle": -18,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18,
+        "cloudiness": 65,
+        "precipitation": 25,
+        "wetness": 70,
+        "precipitation_deposits": 24
+      },
+      "streetlights_on": true,
+      "files": {
+        "bend": "04_night_rain/NR1_light_rain_at_night/bend.png",
+        "intersection": "04_night_rain/NR1_light_rain_at_night/intersection.png"
+      },
+      "camera_pose": {
+        "bend": [
+          -101.35530853271484,
+          -42.20576477050781,
+          1.649999976158142,
+          -3.999997615814209,
+          -63.13338088989258,
+          1.0698229857553088e-07
+        ],
+        "intersection": [
+          -41.82429504394531,
+          -19.261568069458008,
+          1.649999976158142,
+          -4.000004291534424,
+          -89.56768798828125,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": "NR2",
+      "label": "Moderate rain at night",
+      "group": "04_night_rain",
+      "frame": 331,
+      "weather": {
+        "sun_altitude_angle": -18,
+        "sun_azimuth_angle": 120,
+        "fog_falloff": 0.18,
+        "cloudiness": 83,
+        "precipitation": 50,
+        "wetness": 85,
+        "precipitation_deposits": 45,
+        "wind_intensity": 31,
+        "fog_density": 9
+      },
+      "streetlights_on": true,
+      "files": {
+        "bend": "04_night_rain/NR2_moderate_rain_at_night/bend.png",
+        "intersection": "04_night_rain/NR2_moderate_rain_at_night/intersection.png"
+      },
+      "camera_pose": {
+        "bend": [
+          -101.35530853271484,
+          -42.20576477050781,
+          1.649999976158142,
+          -3.999997615814209,
+          -63.13338088989258,
+          1.0698229857553088e-07
+        ],
+        "intersection": [
+          -41.82429504394531,
+          -19.261568069458008,
+          1.649999976158142,
+          -4.000004291534424,
+          -89.56768798828125,
+          0.0
+        ]
+      }
+    }
+  ]
+}

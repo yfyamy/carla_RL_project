@@ -8,5 +8,5 @@ if not exist "%PYTHON%" (
     pause
     exit /b 1
 )
-"%PYTHON%" studio.py
+"%PYTHON%" workspace_ui.py
 if errorlevel 1 pause

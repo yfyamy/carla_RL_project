@@ -1,0 +1,26 @@
+{
+  "name": "ppo_plateau",
+  "observation_source": "oracle",
+  "town": "Town01",
+  "renderer": "-dx11",
+  "workers": 1,
+  "visual": false,
+  "traffic": 0,
+  "rollout": 512,
+  "batch": 64,
+  "epochs": 5,
+  "learning_rate": 0.0003,
+  "gamma": 0.99,
+  "gae_lambda": 0.95,
+  "clip": 0.2,
+  "entropy": 0.01,
+  "eval_episodes": 12,
+  "eval_every": 4096,
+  "checkpoint_every": 8192,
+  "stop_mode": "plateau",
+  "early_stop": {
+    "min_steps": 32768,
+    "patience": 5,
+    "min_improvement": 0.5
+  }
+}

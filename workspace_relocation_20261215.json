@@ -1,0 +1,97 @@
+[
+  {
+    "source": "D:\\windows\\carla\\docs",
+    "destination": "D:\\windows\\carla\\RL_project\\docs",
+    "kind": "active"
+  },
+  {
+    "source": "D:\\windows\\carla\\handoff",
+    "destination": "D:\\windows\\carla\\RL_project\\handoff",
+    "kind": "active"
+  },
+  {
+    "source": "D:\\windows\\carla\\model_a",
+    "destination": "D:\\windows\\carla\\RL_project\\model_a",
+    "kind": "active"
+  },
+  {
+    "source": "D:\\windows\\carla\\model_b",
+    "destination": "D:\\windows\\carla\\RL_project\\model_b",
+    "kind": "active"
+  },
+  {
+    "source": "D:\\windows\\carla\\model_d",
+    "destination": "D:\\windows\\carla\\RL_project\\model_d",
+    "kind": "active"
+  },
+  {
+    "source": "D:\\windows\\carla\\model_d_urban",
+    "destination": "D:\\windows\\carla\\RL_project\\model_d_urban",
+    "kind": "active"
+  },
+  {
+    "source": "D:\\windows\\carla\\perception_pilot",
+    "destination": "D:\\windows\\carla\\RL_project\\perception_pilot",
+    "kind": "active"
+  },
+  {
+    "source": "D:\\windows\\carla\\results",
+    "destination": "D:\\windows\\carla\\RL_project\\results",
+    "kind": "active"
+  },
+  {
+    "source": "D:\\windows\\carla\\showcase",
+    "destination": "D:\\windows\\carla\\RL_project\\showcase",
+    "kind": "active"
+  },
+  {
+    "source": "D:\\windows\\carla\\weather_samples_review",
+    "destination": "D:\\windows\\carla\\RL_project\\weather_samples_review",
+    "kind": "active"
+  },
+  {
+    "source": "D:\\windows\\carla\\nono2_best.zip",
+    "destination": "D:\\windows\\carla\\RL_project\\nono2_best.zip",
+    "kind": "active"
+  },
+  {
+    "source": "D:\\windows\\carla\\CARLA_PROJECT_HISTORY.md",
+    "destination": "D:\\windows\\carla\\RL_project\\CARLA_PROJECT_HISTORY.md",
+    "kind": "active"
+  },
+  {
+    "source": "D:\\windows\\carla\\CARLA_PROJECT_HISTORY_ADDENDUM.md",
+    "destination": "D:\\windows\\carla\\RL_project\\CARLA_PROJECT_HISTORY_ADDENDUM.md",
+    "kind": "active"
+  },
+  {
+    "source": "D:\\windows\\carla\\camera_ppo_pilot",
+    "destination": "D:\\windows\\carla\\history\\workspace_reorganization_20261215\\camera_ppo_pilot",
+    "kind": "archived"
+  },
+  {
+    "source": "D:\\windows\\carla\\camera_steering_imitation",
+    "destination": "D:\\windows\\carla\\history\\workspace_reorganization_20261215\\camera_steering_imitation",
+    "kind": "archived"
+  },
+  {
+    "source": "D:\\windows\\carla\\lane_control_compare_first_run",
+    "destination": "D:\\windows\\carla\\history\\workspace_reorganization_20261215\\lane_control_compare_first_run",
+    "kind": "archived"
+  },
+  {
+    "source": "D:\\windows\\carla\\lane_control_targeted_followup",
+    "destination": "D:\\windows\\carla\\history\\workspace_reorganization_20261215\\lane_control_targeted_followup",
+    "kind": "archived"
+  },
+  {
+    "source": "D:\\windows\\carla\\lane_perception_first_run",
+    "destination": "D:\\windows\\carla\\history\\workspace_reorganization_20261215\\lane_perception_first_run",
+    "kind": "archived"
+  },
+  {
+    "source": "D:\\windows\\carla\\sensor_rich_ppo",
+    "destination": "D:\\windows\\carla\\history\\workspace_reorganization_20261215\\sensor_rich_ppo",
+    "kind": "archived"
+  }
+]

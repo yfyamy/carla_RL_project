@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 import zipfile
+from contextlib import ExitStack
 from pathlib import Path
 
 
@@ -20,11 +21,21 @@ def emit(kind, **data):
 
 
 class Controls:
-    def __init__(self):
+    def __init__(self, stop_file=None, listen=True, report=emit):
         self.commands = queue.Queue()
         self.stop = threading.Event()
         self.paused = False
-        threading.Thread(target=self._listen, daemon=True).start()
+        self.report = report
+        if listen:
+            threading.Thread(target=self._listen, daemon=True).start()
+        if stop_file is not None:
+            threading.Thread(target=self._watch_stop, args=(stop_file,), daemon=True).start()
+
+    def _watch_stop(self, path):
+        while not self.stop.wait(.25):
+            if path.exists():
+                self.stop.set()
+                return
 
     def _listen(self):
         for line in sys.stdin:
@@ -32,11 +43,12 @@ class Controls:
                 command = json.loads(line)
             except ValueError:
                 continue
+            if not isinstance(command, dict) or not isinstance(command.get("kind"), str):
+                continue
             if command["kind"] == "stop":
                 self.stop.set()
                 return
-            else:
-                self.commands.put(command)
+            self.commands.put(command)
         self.stop.set()
 
     def pending(self):
@@ -46,24 +58,24 @@ class Controls:
             except queue.Empty:
                 return
 
-    def wait_if_paused(self):
+    def wait_if_paused(self, resume_status="Training"):
         while True:
             for command in self.pending():
                 if command["kind"] == "pause":
                     self.paused = True
-                    emit("status", text="Paused")
+                    self.report("status", text="Paused")
                 if command["kind"] == "resume":
                     self.paused = False
-                    emit("status", text="Training")
+                    self.report("status", text=resume_status)
             if not self.paused or self.stop.wait(0.1):
                 return
 
 
-def connect(config, controls):
+def connect(config, controls, report=emit):
     import carla
 
     deadline = time.monotonic() + 90
-    emit("status", text="Connecting to CARLA")
+    report("status", text="Connecting to CARLA")
     while not controls.stop.is_set() and time.monotonic() < deadline:
         try:
             with socket.create_connection((config["host"], config["port"]), timeout=0.4):
@@ -74,13 +86,50 @@ def connect(config, controls):
             if not version.startswith("0.9.15"):
                 raise ValueError(f"Expected CARLA 0.9.15, connected to {version}")
             client.set_timeout(30)
-            emit("maps", maps=sorted(client.get_available_maps()))
+            report("maps", maps=sorted(client.get_available_maps()))
             return client
         except (OSError, RuntimeError):
             controls.stop.wait(0.5)
     if controls.stop.is_set():
         raise InterruptedError("Connection cancelled")
     raise RuntimeError("CARLA did not respond on the configured host and port.")
+
+
+def monitored_training(config, managed):
+    from run_status import RunStatus
+
+    run = Path(config["run_dir"])
+    if not managed:
+        run.mkdir(parents=True, exist_ok=False)
+    report = RunStatus(run, emit)
+    controls = None
+    try:
+        report("status", text="Loading Python policy runtime")
+        os.environ["OPENBLAS_NUM_THREADS"] = "1"
+        import torch
+        from training_session import evaluate_checkpoint, start_worker_server, train_session
+
+        torch.set_num_threads(2 if config.get("backend") == "lightweight" else min(4, os.cpu_count() or 1))
+        controls = Controls(run / "stop.request", listen=not managed, report=report)
+        with ExitStack() as stack:
+            if config.get("backend") == "lightweight":
+                client = None
+            elif config.get("launch_local"):
+                client = start_worker_server(config, 0, controls, report, stack, run)
+            else:
+                client = connect(config, controls, report)
+            operation = evaluate_checkpoint if config.get("evaluate_only") else train_session
+            outcome = operation(config, controls, report, client)
+        report("finished", state=outcome)
+    except InterruptedError:
+        report("finished", state="stopped")
+    except Exception as error:
+        report("error", text=f"{type(error).__name__}: {error}")
+        report("finished", state="failed")
+        raise
+    finally:
+        if controls is not None:
+            controls.stop.set()
 
 
 def live(env, config, controls):
@@ -221,27 +270,46 @@ def train(env, config, controls):
     from policy import LayeredPolicy, read_checkpoint, save_checkpoint
 
     layers = validate_layers(config.get("layers", DEFAULT_LAYERS))
+    resume_full_state = bool(config.get("resume_full_state", False))
+    source_steps = 0
     if config["checkpoint"]:
         weights, source_steps, source_layers = read_checkpoint(config["checkpoint"])
         if layers != source_layers:
             raise ValueError("The PPO architecture must match the initialization checkpoint.")
+    elif resume_full_state:
+        raise ValueError("Full-state resume requires a checkpoint.")
 
     run = Path(config["run_dir"])
-    run.mkdir(parents=True, exist_ok=False)
+    run.mkdir(parents=True, exist_ok=resume_full_state)
     n_steps = config["rollout"]
     own_steps = math.ceil(config["steps"] / n_steps) * n_steps
     run_config = {**config, "layers": layers, "effective_steps": own_steps, "environment": "CARLA", "schema": 1}
-    (run / "run.json").write_text(json.dumps(run_config, indent=2), encoding="utf-8")
+    if resume_full_state:
+        with (run / "resume_history.jsonl").open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({
+                "checkpoint": config["checkpoint"], "checkpoint_steps": source_steps,
+                "target_steps": own_steps, "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            }) + "\n")
+    else:
+        (run / "run.json").write_text(json.dumps(run_config, indent=2), encoding="utf-8")
     monitor = Monitor(env, filename=str(run / "episodes"), info_keywords=("is_success",))
-    model = PPO(
-        LayeredPolicy, monitor, learning_rate=config["learning_rate"], policy_kwargs={"layers": layers},
-        n_steps=n_steps, batch_size=config["batch"], n_epochs=config["epochs"],
-        gamma=config["gamma"], gae_lambda=config["gae_lambda"], ent_coef=config["entropy"],
-        clip_range=config["clip"], seed=config["seed"], device="cpu",
-    )
-    if config["checkpoint"]:
-        model.policy.load_state_dict(weights, strict=True)
-        emit("status", text=f"Fine-tuning weights from {source_steps:,} source steps")
+    if resume_full_state:
+        model = PPO.load(config["checkpoint"], env=monitor, device="cpu")
+        if model.n_steps != n_steps or model.batch_size != config["batch"]:
+            raise ValueError("The resume checkpoint has different PPO rollout or batch settings.")
+        if model.num_timesteps != source_steps:
+            raise ValueError("The resume checkpoint timestep metadata is inconsistent.")
+        emit("status", text=f"Resumed full PPO state at {source_steps:,} steps, including optimizer state")
+    else:
+        model = PPO(
+            LayeredPolicy, monitor, learning_rate=config["learning_rate"], policy_kwargs={"layers": layers},
+            n_steps=n_steps, batch_size=config["batch"], n_epochs=config["epochs"],
+            gamma=config["gamma"], gae_lambda=config["gae_lambda"], ent_coef=config["entropy"],
+            clip_range=config["clip"], seed=config["seed"], device="cpu",
+        )
+        if config["checkpoint"]:
+            model.policy.load_state_dict(weights, strict=True)
+            emit("status", text=f"Fine-tuning weights from {source_steps:,} source steps")
 
     class Progress(BaseCallback):
         def _on_step(self):
@@ -257,10 +325,19 @@ def train(env, config, controls):
 
     callback = Progress()
     best = (-1, -float("inf"))
-    next_checkpoint = config["checkpoint_every"]
-    next_eval = config["eval_every"]
+    if resume_full_state:
+        history = run / "evaluation.jsonl"
+        if history.is_file():
+            for line in history.read_text(encoding="utf-8").splitlines():
+                try:
+                    entry = json.loads(line)
+                    best = max(best, (float(entry["success"]), float(entry["mean_reward"])))
+                except (ValueError, KeyError, TypeError):
+                    continue
+    next_checkpoint = (model.num_timesteps // config["checkpoint_every"] + 1) * config["checkpoint_every"]
+    next_eval = (model.num_timesteps // config["eval_every"] + 1) * config["eval_every"]
     emit("status", text="Training")
-    emit("progress", steps=0, target=own_steps)
+    emit("progress", steps=model.num_timesteps, target=own_steps)
     try:
         while model.num_timesteps < own_steps and not controls.stop.is_set():
             current = model.num_timesteps
@@ -272,7 +349,7 @@ def train(env, config, controls):
             if model.num_timesteps >= next_checkpoint:
                 save_checkpoint(model, run / f"ppo_{model.num_timesteps:08d}.zip")
                 next_checkpoint += ((model.num_timesteps - next_checkpoint) // config["checkpoint_every"] + 1) * config["checkpoint_every"]
-            if model.num_timesteps >= next_eval or model.num_timesteps == own_steps:
+            if model.num_timesteps >= next_eval or model.num_timesteps >= own_steps:
                 emit("status", text="Evaluating on separate route seeds")
                 scores, successes = evaluate(
                     model, env, config["seed"] + 100000, config["eval_episodes"], controls
@@ -302,8 +379,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=("live", "train", "benchmark"))
     parser.add_argument("config", type=Path)
+    parser.add_argument("--managed", action="store_true")
     args = parser.parse_args()
     config = json.loads(args.config.read_text(encoding="utf-8"))
+    if args.mode == "train" and "algorithm" in config:
+        monitored_training(config, args.managed)
+        return
     env = None
     try:
         emit("status", text="Loading Python policy runtime")
@@ -313,17 +394,22 @@ def main():
 
         torch.set_num_threads(min(4, os.cpu_count() or 1))
         controls = Controls()
+        if args.mode == "benchmark" and config.get("benchmark_suite") == "stress":
+            from model_stress_test import run_stress_test
+
+            run_stress_test(config, controls, emit)
+            return
+        if args.mode == "benchmark" and config.get("benchmark_suite") == "driving":
+            from model_final_test import run_model_final_test
+
+            run_model_final_test(config["checkpoint"], config["report"], config, controls, emit)
+            return
         client = connect(config, controls)
         emit("status", text="Preparing CARLA world")
         if args.mode == "benchmark":
             from final_test import run_final_test
 
             run_final_test(client, config["checkpoint"], config["report"], controls.stop.is_set, emit)
-            return
-        if args.mode == "train" and "algorithm" in config:
-            from training_session import train_session
-
-            train_session(config, controls, emit, client)
             return
         if args.mode == "live" and config.get("checkpoint"):
             from training_session import make_driving_env, training_metadata

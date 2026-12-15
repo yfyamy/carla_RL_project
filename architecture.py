@@ -1,6 +1,7 @@
 """PPO architecture settings shared by the editor, trainer and viewer."""
 
 import json
+from pathlib import Path
 import zipfile
 
 
@@ -39,11 +40,11 @@ def _matches_bound(value, bound, size):
     return len(values) == size and all(item == bound for item in values)
 
 
-def checkpoint_metadata(archive):
+def checkpoint_metadata(archive, observation_size=OBSERVATION_SIZE):
     data = json.loads(archive.read("data"))
     if not isinstance(data, dict):
         raise ValueError("Checkpoint metadata must be a JSON object.")
-    for key, size in (("observation_space", OBSERVATION_SIZE), ("action_space", ACTION_SIZE)):
+    for key, size in (("observation_space", observation_size), ("action_space", ACTION_SIZE)):
         space = data.get(key)
         if (not isinstance(space, dict) or space.get("_shape") != [size]
                 or space.get("dtype") != "float32"
@@ -75,7 +76,24 @@ def checkpoint_metadata(archive):
     return validate_layers(specification), timesteps
 
 
-def checkpoint_layers(path):
+def checkpoint_layers(path, observation_size=OBSERVATION_SIZE):
     with zipfile.ZipFile(path) as archive:
-        layers, _ = checkpoint_metadata(archive)
+        layers, _ = checkpoint_metadata(archive, observation_size)
     return layers
+
+
+def training_checkpoint_layers(path, algorithm, observation_size):
+    if algorithm == "PPO":
+        return checkpoint_layers(path, observation_size)
+    path = Path(path)
+    record = json.loads(path.with_name("run.json").read_text(encoding="utf-8"))
+    if not isinstance(record, dict) or record.get("schema") != 2 or record.get("algorithm") != algorithm:
+        raise ValueError(f"Choose a Studio {algorithm} checkpoint with its matching run.json.")
+    with zipfile.ZipFile(path) as archive:
+        data = json.loads(archive.read("data"))
+        space = data.get("observation_space", {})
+        if space.get("_shape") != [observation_size]:
+            raise ValueError("Checkpoint observations differ from the selected observation source.")
+        if archive.getinfo("policy.pth").file_size == 0:
+            raise ValueError("Checkpoint is missing policy weights.")
+    return validate_layers(record["layers"])

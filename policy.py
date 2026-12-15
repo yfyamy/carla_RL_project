@@ -57,9 +57,9 @@ class LayeredPolicy(ActorCriticPolicy):
         return {**super()._get_constructor_parameters(), "layers": self.layers}
 
 
-def read_checkpoint(path):
+def read_checkpoint(path, observation_size=OBSERVATION_SIZE):
     with zipfile.ZipFile(path) as archive:
-        layers, source_steps = checkpoint_metadata(archive)
+        layers, source_steps = checkpoint_metadata(archive, observation_size)
         try:
             weights = torch.load(
                 io.BytesIO(archive.read("policy.pth")), map_location="cpu", weights_only=True

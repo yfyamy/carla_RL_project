@@ -1,0 +1,303 @@
+{
+  "town": "Town06_Opt",
+  "xodr_sha256": "a90b613175fa837fdc128ddfaf5ddad25797b128fdbd8cd945974bc21a60496e",
+  "starts": [
+    {
+      "route": "Town06_Opt_test_straight_r11_l3_s0176.57",
+      "road_ids": [
+        11
+      ],
+      "lane_ids": [
+        3
+      ],
+      "station_m": 176.57,
+      "offset_m": 0.0,
+      "yaw_deg": 0.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r11_l3_s0176.57",
+      "road_ids": [
+        11
+      ],
+      "lane_ids": [
+        3
+      ],
+      "station_m": 176.57,
+      "offset_m": -0.65,
+      "yaw_deg": 6.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r11_l3_s0176.57",
+      "road_ids": [
+        11
+      ],
+      "lane_ids": [
+        3
+      ],
+      "station_m": 176.57,
+      "offset_m": 0.65,
+      "yaw_deg": -6.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r33_l-3_s0014.00",
+      "road_ids": [
+        33
+      ],
+      "lane_ids": [
+        -3
+      ],
+      "station_m": 14.0,
+      "offset_m": 0.0,
+      "yaw_deg": 0.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r33_l-3_s0014.00",
+      "road_ids": [
+        33
+      ],
+      "lane_ids": [
+        -3
+      ],
+      "station_m": 14.0,
+      "offset_m": -0.65,
+      "yaw_deg": -6.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r33_l-3_s0014.00",
+      "road_ids": [
+        33
+      ],
+      "lane_ids": [
+        -3
+      ],
+      "station_m": 14.0,
+      "offset_m": 0.65,
+      "yaw_deg": 6.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r38_l-7_s0084.00",
+      "road_ids": [
+        38
+      ],
+      "lane_ids": [
+        -7
+      ],
+      "station_m": 84.0,
+      "offset_m": 0.0,
+      "yaw_deg": 0.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r38_l-7_s0084.00",
+      "road_ids": [
+        38
+      ],
+      "lane_ids": [
+        -7
+      ],
+      "station_m": 84.0,
+      "offset_m": -0.65,
+      "yaw_deg": 6.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r38_l-7_s0084.00",
+      "road_ids": [
+        38
+      ],
+      "lane_ids": [
+        -7
+      ],
+      "station_m": 84.0,
+      "offset_m": 0.65,
+      "yaw_deg": -6.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r38_l-4_s0050.00",
+      "road_ids": [
+        38
+      ],
+      "lane_ids": [
+        -4
+      ],
+      "station_m": 50.0,
+      "offset_m": 0.0,
+      "yaw_deg": 0.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r38_l-4_s0050.00",
+      "road_ids": [
+        38
+      ],
+      "lane_ids": [
+        -4
+      ],
+      "station_m": 50.0,
+      "offset_m": -0.65,
+      "yaw_deg": -6.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r38_l-4_s0050.00",
+      "road_ids": [
+        38
+      ],
+      "lane_ids": [
+        -4
+      ],
+      "station_m": 50.0,
+      "offset_m": 0.65,
+      "yaw_deg": 6.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r48_l-7_s0048.00",
+      "road_ids": [
+        48
+      ],
+      "lane_ids": [
+        -7
+      ],
+      "station_m": 48.0,
+      "offset_m": 0.0,
+      "yaw_deg": 0.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r48_l-7_s0048.00",
+      "road_ids": [
+        48
+      ],
+      "lane_ids": [
+        -7
+      ],
+      "station_m": 48.0,
+      "offset_m": -0.65,
+      "yaw_deg": 6.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r48_l-7_s0048.00",
+      "road_ids": [
+        48
+      ],
+      "lane_ids": [
+        -7
+      ],
+      "station_m": 48.0,
+      "offset_m": 0.65,
+      "yaw_deg": -6.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r48_l-5_s0026.00",
+      "road_ids": [
+        48
+      ],
+      "lane_ids": [
+        -5
+      ],
+      "station_m": 26.0,
+      "offset_m": 0.0,
+      "yaw_deg": 0.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r48_l-5_s0026.00",
+      "road_ids": [
+        48
+      ],
+      "lane_ids": [
+        -5
+      ],
+      "station_m": 26.0,
+      "offset_m": -0.65,
+      "yaw_deg": -6.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r48_l-5_s0026.00",
+      "road_ids": [
+        48
+      ],
+      "lane_ids": [
+        -5
+      ],
+      "station_m": 26.0,
+      "offset_m": 0.65,
+      "yaw_deg": 6.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r48_l-4_s0120.00",
+      "road_ids": [
+        48
+      ],
+      "lane_ids": [
+        -4
+      ],
+      "station_m": 120.0,
+      "offset_m": 0.0,
+      "yaw_deg": 0.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r48_l-4_s0120.00",
+      "road_ids": [
+        48
+      ],
+      "lane_ids": [
+        -4
+      ],
+      "station_m": 120.0,
+      "offset_m": -0.65,
+      "yaw_deg": 6.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r48_l-4_s0120.00",
+      "road_ids": [
+        48
+      ],
+      "lane_ids": [
+        -4
+      ],
+      "station_m": 120.0,
+      "offset_m": 0.65,
+      "yaw_deg": -6.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r50_l-3_s0036.00",
+      "road_ids": [
+        50
+      ],
+      "lane_ids": [
+        -3
+      ],
+      "station_m": 36.0,
+      "offset_m": 0.0,
+      "yaw_deg": 0.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r50_l-3_s0036.00",
+      "road_ids": [
+        50
+      ],
+      "lane_ids": [
+        -3
+      ],
+      "station_m": 36.0,
+      "offset_m": -0.65,
+      "yaw_deg": -6.0
+    },
+    {
+      "route": "Town06_Opt_test_straight_r50_l-3_s0036.00",
+      "road_ids": [
+        50
+      ],
+      "lane_ids": [
+        -3
+      ],
+      "station_m": 36.0,
+      "offset_m": 0.65,
+      "yaw_deg": 6.0
+    }
+  ],
+  "checkpoint_fractions": [
+    0.2,
+    0.4,
+    0.6,
+    0.8,
+    1.0
+  ],
+  "goal_distance_m": 44.0,
+  "status": "reserved_before_model_d_scoring"
+}

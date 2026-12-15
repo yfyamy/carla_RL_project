@@ -1,0 +1,9 @@
+stage,seed,status,rollouts_logged,continuation_decisions_at_last_rollout,logged_rollout_seconds,logged_physics_ticks,rollouts_with_physics_tick_measurement,mean_rollout_seconds,decisions_per_logged_second,run_dir
+gentle,42,plateau,64,32768,947.801329900045,137676,64,14.809395779688202,34.572646150914046,D:\windows\carla\model_d\continuations\phase2_campaign\gentle_seed42
+straight,42,plateau,96,49152,1478.4661022999862,205148,96,15.400688565624856,33.245266782604176,D:\windows\carla\model_d\continuations\straight_s42
+gentle,—,evaluated,0,,,,0,,,D:\windows\carla\model_d\continuations\phase2_campaign\test_comparison\gentle\baseline
+gentle,—,evaluated,0,,,,0,,,D:\windows\carla\model_d\continuations\phase2_campaign\test_comparison\gentle\selected
+straight,—,evaluated,0,,,,0,,,D:\windows\carla\model_d\continuations\phase2_campaign\test_comparison\straight\baseline
+straight,—,evaluated,0,,,,0,,,D:\windows\carla\model_d\continuations\phase2_campaign\test_comparison\straight\selected
+replication,43,plateau,144,73728,2962.8748482000083,,0,20.575519779166726,24.883940016835638,D:\windows\carla\model_d\continuations\replications\seed43\driving
+replication,44,plateau,128,65536,2585.9844085001096,,0,20.203003191407106,25.34276687229192,D:\windows\carla\model_d\continuations\replications\seed44\driving
